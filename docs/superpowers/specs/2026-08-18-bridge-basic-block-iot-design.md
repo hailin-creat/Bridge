@@ -36,7 +36,7 @@ The repository ships two Python files implementing an instruction-level runtime 
 | Toolchain | `clang --target=armv7m-none-eabi -mcpu=cortex-m3`, freestanding (`-nostdlib -ffreestanding`), `-fuse-ld=lld` | No newlib/sysroot dependency; fully clang+lld. |
 | Pass plugin | LLVM new-PM out-of-tree plugin, loaded via `clang -fpass-plugin=BridgePass.so` | Builds against apt LLVM 18; runs in the clang pipeline. |
 | **Cipher** | **Speck64/128** (replaces PRESENT) | Software-oriented ARX block cipher, 32-bit-word ops native on Cortex-M3, no S-box/tables, constant-time; 64-bit output keeps the XOR-fold pipeline identical; ~10× faster than PRESENT in software. |
-| Provisioning | Runtime loads `parameter.txt` + `Ledger.txt` via semihosting (host files) | Faithful to the original; simplest to build. |
+| Provisioning | **Embedded** — `gen_ledger.py` post-link patches key/counter/entries into a reserved `.ledger` section of `app.elf`; runtime reads it from SRAM (zero startup file I/O, self-contained firmware) | Replaces the original's `parameter.txt`/`Ledger.txt` host-file load; no semihosting file opens. |
 | Memory layout | Vector table at `0x0`; `.text` + data + stack in SRAM at `0x20000000` (64 KB) | SRAM is writable in QEMU → enables the runtime byte-corruption attack demo; code executes from SRAM on Cortex-M. |
 | Content hash | FNV-1a-64 over the block's real instruction bytes | Cheap, order-dependent, no deps. |
 | Tag width | 32-bit default, parameterizable via `--bit` | Per-block integrity ~2⁻³² online forgery bound. Backward CFI reuses this same n-bit tag (a *different* block collides with prob ~blocks/2ⁿ; at n=32 ≈ 0, practically perfect). |
@@ -82,12 +82,13 @@ struct ledger_entry {
 };
 ```
 - Indexed by block id `i` (dense, 0..N-1). `VERIFY_CALL_SZ = 4` (Thumb-2 `bl` to `__bb_verify`).
-- Key (128-bit) + counter (64-bit) loaded from `parameter.txt`.
+- Key (128-bit) + counter (64-bit) + nblocks + entries all live in the **embedded `struct bridge_image`** in the `.ledger` section (see §8.2), patched post-link.
 - `text_base` = linker symbol `__text_start__` = `.text` section virtual address.
 
-### File formats (same structure as original; Key value now 128-bit)
-- `parameter.txt`: `Counter: <dec>\nKey: <hex128>\n` (original held a 64-bit PRESENT key; now a 128-bit Speck key)
-- `Ledger.txt`: entries `tag (off)` joined by `%`; `tag` rendered as hex (`0{ceil(n/4)}x`) for n>1, decimal for n=1.
+### Ledger image (embedded, binary; layout matches runtime `struct bridge_image`)
+- Header (32 bytes): `magic(4) nblocks(4) counter(8) key[4](16)` — `struct.pack("<IIQ4I", ...)`.
+- Entries (12 bytes each): `off(4) clen(2) pad(2) tag(4)` — `struct.pack("<IHHI", off, clen, 0, tag)`.
+- Patched in place into the `.ledger` section's file offset by `gen_ledger.py`; capacity `BRIDGE_N_MAX=256` entries reserved at link time.
 
 ## 7. The LLVM pass (`BridgePass`)
 
@@ -133,7 +134,7 @@ Faithful C port (32-bit words, α=8, β=3, 27 rounds, 128-bit key). The key is a
 - None of `__bb_verify`/`__bb_verify_ret`/`__cfi_call` read `LR`; all inputs come from the passed `i` and the loaded globals.
 
 ### 8.3 `semihost.c`
-`bkpt 0xAB` semihosting wrappers: `sh_write(buf,len)`, `sh_open(path)->fd`, `sh_read(fd,buf,len)`, `sh_exit(code)`. At startup the runtime opens/reads `parameter.txt` + `Ledger.txt` (host paths via `-semihosting-config enable=on,target=native`) and builds the `ledger[]` table.
+`bkpt 0xAB` semihosting wrappers: `sh_write0(s)`, `sh_exit(code)`. Used **only for console output and exit** — the ledger is embedded (§6), so there is **no file open/read at startup**. (`sh_open`/`sh_read` remain in the source but are unused by `bridge_init`.)
 
 ### 8.4 `fault.c`
 `cfi_fault(...)`: semihosting-prints `BRIDGE FAULT: block i (expected X got Y)`, then `sh_exit(1)` (or trap+spin).
@@ -149,8 +150,8 @@ Port of `Ledger_generate.py` to basic-block granularity. **Stdlib only** + `llvm
 1. Parse `.text` start/size from `llvm-readelf -S`; `text_base` = `.text` address (== `__text_start__`).
 2. Disassemble `llvm-objdump -d`; locate `bl __bb_verify` **and** `bl __bb_verify_ret` call sites (both are 4-byte `bl`/`blx`); parse the immediately-preceding `mov{s,} r0, #i` / `movw r0, #i` to read the block id `i` (robust to block reordering). Assert each verify call is 4 bytes. (For this small SRAM image all targets are within `bl` range, so no far-call veneers are expected; if one appears, fall back to matching by the `__bb_verify*` symbol address.)
 3. For each block `i`: `off_i` = offset of the `__bb_verify(i)` call (− `text_base`); content = bytes from `off_i+4` to the next `__bb_verify` call (or function end); `clen_i` = content length; `hash_i` = FNV-1a-64(content); `prf_i` = `Speck(counter + off_i, key)`; `tag_i` = `XORfold_n(prf_i ^ hash_i, n)`.
-4. Generate a random 128-bit key + 64-bit counter; write `parameter.txt`.
-5. Write `Ledger.txt` in the original format.
+4. Generate a random 128-bit key + 64-bit counter; build the binary `struct bridge_image` (header + per-block entries).
+5. Patch the image in place into the `.ledger` section of `app.elf` (at its file offset).
 - `gen_ledger.py` contains the **reference Speck64/128 in Python** (same constants) so the generator's tags are byte-identical to the runtime's.
 
 ## 10. Sample app & attack demo
@@ -171,7 +172,7 @@ runtime: clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -c i
 app+link: clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -nostdlib \
           -fpass-plugin=build/pass/BridgePass.so -fuse-ld=lld -T iot/app/link.ld \
           iot/app/startup.s iot/app/main.c iot/runtime/*.o -o app.elf
-ledger:  python3 iot/gen/gen_ledger.py app.elf --bit 4          # -> Ledger.txt + parameter.txt
+ledger:  python3 iot/gen/gen_ledger.py app.elf --bit 32         # patches .ledger section in app.elf (embedded)
 run:     qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel app.elf
 ```
 
@@ -191,6 +192,6 @@ Host build `iot/test/speck_hosttest.c`: feeds identical `(key, counter, offset)`
 
 ## 13. Future work (out of Core scope)
 - ROP attack demo + instrumentation-overhead measurement (block-level vs original instruction-level).
-- Self-contained image: post-link patch the key/counter/ledger into a reserved `.ledger` section (drop semihosting file load) for a deployable firmware.
+- (Done) Embedded ledger: the key/counter/ledger are patched into a reserved `.ledger` section post-link; the runtime reads from SRAM with zero startup file I/O.
 - Protect `.text.cfi` and the SRAM ledger (memory protection unit regions) to narrow the trusted computing base.
 - ARM Linux user-mode target (`qemu-arm`) as a faster iteration path.

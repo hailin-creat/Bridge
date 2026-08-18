@@ -31,6 +31,11 @@ return-side compare reuses the integrity `tag`). The cipher still runs at
 runtime for the *integrity* pillar (pre-computing/embedding the position-PRF
 would expose it and let an attacker forge integrity tags).
 
+**Provisioning:** the ledger (magic, nblocks, key, counter, per-block entries)
+is patched post-link into a reserved `.ledger` section of `app.elf` by
+`gen_ledger.py`; the runtime reads it straight from SRAM at startup — no
+`Ledger.txt`/`parameter.txt`, no semihosting file I/O.
+
 ## Dependencies (Ubuntu 24.04 / noble — LLVM 18)
 
 ```bash
@@ -43,13 +48,13 @@ No Python packages needed (the generator uses the stdlib + the LLVM tools).
 
 ```bash
 bash iot/test/check_speck.sh     # Speck C<->Python cross-check (correctness gate)
-bash iot/build.sh                # build pass + runtime + app.elf + Ledger.txt + parameter.txt
+bash iot/build.sh                # build pass + runtime + app.elf (ledger embedded in .ledger)
 bash iot/run.sh clean            # clean run  -> all blocks verify, exit 0
 bash iot/run.sh attack           # tamper run -> BRIDGE FAULT, exit 1
 ```
 
 Expected outputs:
-- **clean**: `BRIDGE ledger loaded` / `BRIDGE demo start` / `....` / `ok`, exit 0.
+- **clean**: `BRIDGE ledger loaded (embedded)` / `BRIDGE demo start` / `....` / `ok`, exit 0.
 - **attack**: `ATTACK: flipped a code byte` / `BRIDGE FAULT id=... got=... exp=...`, exit 1.
 
 ## Sample app (`iot/app/main.c`)
@@ -66,7 +71,7 @@ iot/
   runtime/   speck.[ch] ledger.[ch] semihost.[ch] fault.[ch]   # Cortex-M C runtime
   app/       main.c  startup.s  link.ld          # sample app + vectors + linker
   gen/       speck_ref.py  gen_ledger.py         # Python Speck ref + ledger generator
-  test/      speck_hosttest.c check_speck.sh host_verify.c stubs.c tiny.c
+  test/      speck_hosttest.c check_speck.sh tiny.c
   build.sh   run.sh   README.md
 ```
 
@@ -92,5 +97,8 @@ iot/
   in LLVM 18).
 - Semihosting exit codes use `SYS_EXIT_EXTENDED` (0x20); plain `SYS_EXIT` (0x18)
   always returned 1 on this QEMU.
-- The runtime's key parser skips the `Key:` label via `:` because the `e` in
-  `Key:` is itself a hex digit.
+- The ledger is **embedded**: `gen_ledger.py` patches the binary
+  `struct bridge_image` (header + entries) into `app.elf`'s reserved `.ledger`
+  section in place; the runtime reads it from SRAM via `g_ledger_img` (no file
+  load). The non-zero `magic` initializer keeps `.ledger` PROGBITS so it lands
+  in the ELF file and is loaded to SRAM by `qemu -kernel`.

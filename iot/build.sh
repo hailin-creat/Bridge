@@ -15,6 +15,6 @@ clang $RT_CFLAGS -nostdlib -fuse-ld=lld -T iot/app/link.ld \
   -fpass-plugin=build/pass/BridgePass.so \
   iot/app/startup.s iot/app/main.c build/semihost.o build/speck.o build/ledger.o build/fault.o \
   -o build/app.elf
-# 4. ledger + parameter
+# 4. ledger: patch the reserved .ledger section in app.elf (embedded, no txt files)
 python3 iot/gen/gen_ledger.py build/app.elf --bit 32
-echo "built build/app.elf + Ledger.txt + parameter.txt"
+echo "built build/app.elf (ledger embedded in .ledger section)"

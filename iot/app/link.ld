@@ -18,5 +18,12 @@ SECTIONS {
     .text.cfi : { *(.text.cfi*) } > RAM
     .rodata : { *(.rodata*) } > RAM
     .data : { . = ALIGN(4); *(.data*) } > RAM
+    .ledger : {
+        . = ALIGN(4);
+        __ledger_start__ = .;
+        KEEP(*(.ledger))
+        . = ALIGN(4);
+        __ledger_end__ = .;
+    } > RAM
     .bss (NOLOAD) : { . = ALIGN(4); _sbss = .; *(.bss*) *(COMMON); _ebss = .; } > RAM
 }

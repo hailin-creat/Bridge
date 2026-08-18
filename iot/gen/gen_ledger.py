@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Block-granular BRIDGE ledger generator (port of Ledger_generate.py).
+"""Block-granular BRIDGE ledger generator (EMBEDDED variant).
 
 For each __bb_verify[_ret] call site in .text:
   off  = call_addr - text_base
   clen = next_call_addr - call_addr - 4   (content = bytes after the 4-byte verify call)
-  tag  = XORfold_n( Speck(counter+off) ^ FNV1a64(content_bytes) )
+  tag  = XORfold_n( Speck(counter+off) ^ FNV1a64(content) )
 
-Writes Ledger.txt (entries "tag (off, clen)" joined by '%') and parameter.txt
-("Counter: <dec>\\nKey: <32 hex>\\n") next to the ELF.
+Then PATCH the binary ledger image into the reserved .ledger section of the
+ELF (in place), so the runtime reads it straight from SRAM -- no Ledger.txt /
+parameter.txt, no semihosting file I/O at startup.
+
+Binary image layout (must match runtime ledger.h `struct bridge_image`):
+  header:  struct.pack("<IIQ4I", magic, nblocks, counter, k0,k1,k2,k3)   # 32 bytes
+  entries: struct.pack("<IHHI", off, clen, 0, tag) per block             # 12 bytes
 """
-import sys, re, subprocess, random, argparse
+import sys, re, subprocess, random, argparse, struct
 from speck_ref import speck_ks, speck_enc
 
 MASK64 = (1 << 64) - 1
-MASK32 = 0xFFFFFFFF
+BRIDGE_MAGIC = 0x42524944
 
 
 def fnv1a64(b):
@@ -34,16 +39,16 @@ def xorfold(v, n):
     return r
 
 
-def readelf_text(path):
-    """Return (vma_addr, file_offset, size) of the .text output section."""
+def readelf_section(path, name):
+    """Return (vma_addr, file_offset, size) of a named PROGBITS section."""
     out = subprocess.run(["llvm-readelf", "-S", "-W", path],
                          capture_output=True, text=True).stdout
+    pat = r"\.%s\s+PROGBITS\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)" % name
     for line in out.splitlines():
-        # match only ".text" (not ".text.cfi"/".text.startup"): name then whitespace+PROGBITS
-        m = re.search(r"\.text\s+PROGBITS\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)", line)
+        m = re.search(pat, line)
         if m:
             return int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16)
-    raise RuntimeError(".text section not found in ELF")
+    raise RuntimeError(".%s section not found in ELF" % name)
 
 
 def disasm(path):
@@ -52,13 +57,12 @@ def disasm(path):
 
 
 ADDR_RE = re.compile(r"^\s*([0-9a-fA-F]+):")
-# movs/movw/movt/mov.w r0, #0xNN  (immediate only; register moves lack #0x)
 MOV_RE = re.compile(r"mov[\w.]*\s+r0,\s+#0x([0-9a-fA-F]+)")
 CALL_RE = re.compile(r"bl\s+(?:0x)?[0-9a-fA-F]+\s+<__bb_verify(?:_ret)?>")
 
 
 def find_blocks(dis, text_base, text_end):
-    """Return [(call_addr, id)] for each __bb_verify[_ret] call in .text, in order."""
+    """Return [(call_addr, id)] for each __bb_verify[_ret] call in .text."""
     blocks = []
     last_id = None
     for line in dis.splitlines():
@@ -82,19 +86,19 @@ def find_blocks(dis, text_base, text_end):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("exe", help="path to linked ELF")
+    ap.add_argument("exe", help="path to linked ELF (patched in place)")
     ap.add_argument("--bit", type=int, default=32, help="tag bit width (default 32)")
     a = ap.parse_args()
     n = a.bit
 
-    text_base, text_off, text_size = readelf_text(a.exe)
+    text_base, text_off, text_size = readelf_section(a.exe, "text")
     text_end = text_base + text_size
     with open(a.exe, "rb") as f:
-        blob = f.read()
+        blob = bytearray(f.read())
 
     def content(call_addr, clen):
         start = text_off + (call_addr - text_base) + 4
-        return blob[start:start + clen]
+        return bytes(blob[start:start + clen])
 
     blocks = find_blocks(disasm(a.exe), text_base, text_end)
     ids = [i for _, i in blocks]
@@ -105,8 +109,9 @@ def main():
     key = [random.getrandbits(32) for _ in range(4)]
     rk = speck_ks(key)
 
-    hexw = (n + 3) // 4
-    entries = []
+    # binary image: header + entries (layout matches runtime struct bridge_image)
+    img = struct.pack("<IIQ4I", BRIDGE_MAGIC, len(blocks), counter,
+                      key[0], key[1], key[2], key[3])
     for k, (call_addr, _i) in enumerate(blocks):
         nxt = blocks[k + 1][0] if k + 1 < len(blocks) else text_end
         clen = nxt - call_addr - 4
@@ -114,16 +119,18 @@ def main():
         c = content(call_addr, clen)
         prf = speck_enc(rk, (counter + off) & MASK64)
         tag = xorfold(prf ^ fnv1a64(c), n)
-        entries.append("%0*x (%d, %d)" % (hexw, tag, off, clen))
+        img += struct.pack("<IHHI", off, clen, 0, tag)   # 12 bytes: off,clen,pad,tag
 
-    with open("Ledger.txt", "w") as f:
-        f.write("%".join(entries))
-    key_hex = "".join("%02x" % ((key[w] >> (8 * b)) & 0xff) for w in range(4) for b in range(4))
-    with open("parameter.txt", "w") as f:
-        f.write("Counter: %d\n" % counter)
-        f.write("Key: %s\n" % key_hex)
-    print("ledger: %d blocks, text_base=0x%x, text_size=0x%x, %d-bit tags"
-          % (len(blocks), text_base, text_size, n))
+    # patch the .ledger section in place
+    led_vma, led_off, led_size = readelf_section(a.exe, "ledger")
+    if len(img) > led_size:
+        raise RuntimeError("ledger image (%d) larger than .ledger section (%d)"
+                           % (len(img), led_size))
+    blob[led_off:led_off + len(img)] = img
+    with open(a.exe, "wb") as f:
+        f.write(blob)
+    print("patched %d blocks into %s .ledger (0x%x bytes @ file 0x%x, vma 0x%x, %d-bit tags)"
+          % (len(blocks), a.exe, len(img), led_off, led_vma, n))
 
 
 if __name__ == "__main__":

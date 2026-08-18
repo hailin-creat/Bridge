@@ -45,7 +45,10 @@
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(app\\): sample IoT app + end-to-end clean run \\(fix runtime key-parse: '\\\\''e'\\\\'' in '\\\\''Key:'\\\\'' is hex\\) *)",
       "Bash(bash iot/run.sh clean)",
       "Bash(bash iot/run.sh attack)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: iot README + verified end-to-end \\(speck, build, clean=exit0, tamper=FAULT\\)\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: iot README + verified end-to-end \\(speck, build, clean=exit0, tamper=FAULT\\)\")",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'refactor\\(cfi\\): push ledger[cont].tag \\(not prf\\); compare computed tag at return *)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'docs: sync spec + README to tag-based backward CFI \\(0 Speck/call\\) *)",
+      "Bash(llvm-objdump -s -j .ledger build/app.elf)"
     ]
   }
 }
