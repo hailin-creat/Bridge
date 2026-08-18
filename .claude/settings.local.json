@@ -42,7 +42,9 @@
       "Bash(llvm-objdump -d --section=.text build/app.elf)",
       "Bash(clang -O2 -I iot/runtime iot/test/host_verify.c iot/runtime/speck.c -o build/host_verify)",
       "Bash(build/host_verify build/app.elf 131072 70 28)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(app\\): sample IoT app + end-to-end clean run \\(fix runtime key-parse: '\\\\''e'\\\\'' in '\\\\''Key:'\\\\'' is hex\\) *)"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(app\\): sample IoT app + end-to-end clean run \\(fix runtime key-parse: '\\\\''e'\\\\'' in '\\\\''Key:'\\\\'' is hex\\) *)",
+      "Bash(bash iot/run.sh clean)",
+      "Bash(bash iot/run.sh attack)"
     ]
   }
 }

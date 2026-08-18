@@ -13,6 +13,17 @@ static int temp_lookup(int idx){                  /* branches => several blocks 
 
 int main(void){
     sh_write0("BRIDGE demo start\n");
+#ifdef ATTACK
+    {
+        /* Corrupt one byte inside temp_lookup's verified content (its entry
+         * block's hashed bytes, right after the __bb_verify call). The next
+         * temp_lookup call's __bb_verify recomputes a mismatched hash -> fault.
+         * Offset 12 = push+add+mov+movs+bl(verify) = first content byte. */
+        volatile char *p = (volatile char*)&temp_lookup;
+        p[12] ^= 0xFF;
+        sh_write0("ATTACK: flipped a code byte\n");
+    }
+#endif
     int sum = 0;
     for (int i = 0; i < 4; i++){                   /* loop => repeated blocks */
         int t = temp_lookup(i);                   /* call => CFI push/pop */
