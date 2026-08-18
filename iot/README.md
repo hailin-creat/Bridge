@@ -21,13 +21,15 @@ The original mechanism (`Ledger_cfi.py`, `Ledger_generate.py`) is untouched.
    mismatch — detecting code tampering.
 2. **Backward-edge CFI (shadow return stack).** Around each call the pass
    inserts `__cfi_call(cont_id)` before and `__bb_verify_ret(cont_id)` after.
-   `__cfi_call` pushes `Speck(cont.off)`; `__bb_verify_ret` pops and compares
-   against the **already-computed integrity `prf`** (no second cipher, no `LR`
-   read). Speck is a bijection, so the check is zero-collision.
+   `__cfi_call` pushes `ledger[cont_id].tag` (the precomputed stored tag — a
+   memory read, no Speck); `__bb_verify_ret` pops and compares against the
+   **already-computed integrity `tag`** (no extra cipher, no `LR` read). At
+   n=32 the chance a *different* block's tag collides is ~blocks/2³² ≈ 0.
 
-Backward CFI costs 1 Speck per call (the push); the return-side compare is free
-via reuse. The cipher must run at runtime (pre-computing/embedding the
-position-PRF would expose it and let an attacker forge tags).
+Backward CFI costs 0 extra Speck per call (the push is a memory read; the
+return-side compare reuses the integrity `tag`). The cipher still runs at
+runtime for the *integrity* pillar (pre-computing/embedding the position-PRF
+would expose it and let an attacker forge integrity tags).
 
 ## Dependencies (Ubuntu 24.04 / noble — LLVM 18)
 
@@ -78,7 +80,7 @@ iot/
   calls / `longjmp` / exceptions, and attacks on the runtime functions or the
   SRAM ledger table (trusted — protecting them needs a TEE/hardware root). The
   integrity pillar's per-block online forgery bound is `1/2^32` (the 32-bit
-  tag); backward CFI is zero-collision (full 64-bit `prf`).
+  tag); backward CFI reuses the 32-bit tag (a different block collides with prob ~blocks/2³² ≈ 0).
 - Built at `-O2`; the pass hooks the optimizer-last extension point so blocks
   are final (no unroll-induced duplication). `.text` is linked into SRAM so the
   write-tamper demo works under QEMU.

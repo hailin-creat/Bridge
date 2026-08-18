@@ -39,7 +39,7 @@ The repository ships two Python files implementing an instruction-level runtime 
 | Provisioning | Runtime loads `parameter.txt` + `Ledger.txt` via semihosting (host files) | Faithful to the original; simplest to build. |
 | Memory layout | Vector table at `0x0`; `.text` + data + stack in SRAM at `0x20000000` (64 KB) | SRAM is writable in QEMU → enables the runtime byte-corruption attack demo; code executes from SRAM on Cortex-M. |
 | Content hash | FNV-1a-64 over the block's real instruction bytes | Cheap, order-dependent, no deps. |
-| Tag width | 32-bit default, parameterizable via `--bit` | Strong per-block integrity (~2⁻³² forgery per online attempt). CFI is unaffected — it compares the full 64-bit `prf`, not the tag. |
+| Tag width | 32-bit default, parameterizable via `--bit` | Per-block integrity ~2⁻³² online forgery bound. Backward CFI reuses this same n-bit tag (a *different* block collides with prob ~blocks/2ⁿ; at n=32 ≈ 0, practically perfect). |
 
 ### 3.1 Why the cipher must run at runtime (security constraint)
 
@@ -53,7 +53,7 @@ The repository ships two Python files implementing an instruction-level runtime 
 | machine-code bytes `m` (≤8 bytes) | 64-bit FNV-1a hash of the block's real instruction bytes |
 | `tag = XORfold_n(PRESENT(counter+o,key) ⊕ m)` | `tag = XORfold_n(Speck(counter+off_i,key) ⊕ hash)` |
 | GDB `si` steps each insn, recomputes from live memory | LLVM pass inserts `__bb_verify(i)` at each block entry; runtime recomputes from live memory |
-| shadow stack of `PRESENT(return_addr)`, checked at `ret` | shadow stack of `Speck(return_off)`: pushed at call (`__cfi_call`), checked at the return-target logical block (`__bb_verify_ret` inserted right after the call, reusing the integrity `prf` — 1 Speck/call) — block-grained, no block splitting |
+| shadow stack of `PRESENT(return_addr)`, checked at `ret` | shadow stack of `ledger[cont].tag`: pushed at call (`__cfi_call`, a memory read — 0 Speck/call), checked at the return-target logical block (`__bb_verify_ret` right after the call, reusing the integrity-computed `tag`) — block-grained, no block splitting |
 
 ## 5. Architecture & components
 
@@ -103,10 +103,10 @@ Assign each instrumented logical block a monotonic global id `i`. At each IR bas
 ARM `bl` writes the return address into `LR`; a naive "call `__cfi_ret()` before `ret` to read `LR`" fails because that very `bl __cfi_ret` overwrites `LR`, and `pop {pc}` returns hold the target on the stack, not in `LR`. The design therefore **folds the return check into a verify call inserted right after each call**, so no runtime code ever reads `LR` — and it needs no `SplitBlock`.
 
 For each plain `call` (direct or indirect; **not** tail calls; `-fno-exceptions` so no `invoke`/`callbr`):
-1. Assign a fresh block id `cont_id` for the return-target logical block. Insert `call @__cfi_call(i32 cont_id)` **immediately before** the call. `__cfi_call` pushes `Speck(counter + ledger[cont_id].off, key)` onto the shadow stack (the only CFI-specific cipher).
-2. Insert `call @__bb_verify_ret(i32 cont_id)` **immediately after** the call, in the same IR basic block (no splitting). The generator delineates logical blocks by `__bb_verify*` call sites, so this after-call verify call begins the return-target logical block; being the instruction right after the call, the return address `LR == text_base + off_cont` (option (A) does not read `LR` — it uses `cont_id` — but the invariant holds). The integrity half of `__bb_verify_ret` computes `prf = Speck(counter + ledger[cont_id].off, key)` (needed for the integrity tag anyway); the CFI half pops the shadow stack and compares that **already-computed `prf`** to the popped value — **no second cipher at return**. So backward CFI costs **1 Speck per call** (vs 2 in the original BRIDGE); the return-side comparison is free via reuse.
+1. Assign a fresh block id `cont_id` for the return-target logical block. Insert `call @__cfi_call(i32 cont_id)` **immediately before** the call. `__cfi_call` pushes `ledger[cont_id].tag` — the **precomputed, stored tag** of the expected return-target block — onto the shadow stack. This is a **memory read, no Speck**.
+2. Insert `call @__bb_verify_ret(i32 cont_id)` **immediately after** the call, in the same IR basic block (no splitting). The generator delineates logical blocks by `__bb_verify*` call sites, so this after-call verify call begins the return-target logical block; being the instruction right after the call, the return address `LR == text_base + off_cont` (the runtime does not read `LR` — it uses `cont_id`). The integrity half of `__bb_verify_ret` computes the block's `tag` (Speck + hash + fold — needed for integrity anyway); the CFI half pops the shadow stack and compares that **already-computed `tag`** to the popped value. So backward CFI costs **0 extra Speck per call** — the push is a memory read and the return-side compare reuses the integrity `tag`.
 
-**Security:** the popped value is the return target the caller expected (`Speck(cont.off)`); the comparison uses `prf`, the Speck of the logical block actually landed in (the after-call verify block). If control returns to the expected block, these are equal. If an attacker redirects the return to a *different* logical block `g` (whose own `__bb_verify_ret(g)` runs), that pops `Speck(cont.off)` but its `prf` is `Speck(g.off)` → mismatch → fault (Speck is a bijection → zero collision, perfect check). If the attacker returns to a point with no `__bb_verify_ret` (e.g., a mid-instruction ROP gadget), no pop occurs → the shadow stack is unbalanced and a later legitimate `__bb_verify_ret` faults on the stale pushed value (and/or the depth check fires). This preserves the original's "shadow stack of `cipher(return target)`, compared against the actual return target" method, block-grained, with no `LR` reads and no `__cfi_ret` function.
+**Security:** the popped value is the expected return-target block's stored tag (`ledger[cont].tag`); the comparison uses the `tag` recomputed from live memory for the block actually landed in. If control returns to the expected block (untampered), these are equal. If an attacker redirects the return to a *different* logical block `g` (whose own `__bb_verify_ret(g)` runs), it pops `ledger[cont].tag` but recomputes `ledger[g].tag` → mismatch → fault, unless a 2ⁿ-bit tag collision (`ledger[g].tag == ledger[cont].tag`); at n=32 the probability any block collides is ~blocks/2³² ≈ 0, so practically perfect. (An earlier variant pushed the full 64-bit `prf` for a strictly zero-collision check at the cost of 1 Speck/call; the tag variant — chosen at n=32 — trades that for 0 cipher/call.) If the attacker returns to a point with no `__bb_verify_ret` (e.g., a mid-instruction ROP gadget), no pop occurs → the shadow stack is unbalanced and a later legitimate `__bb_verify_ret` faults on the stale pushed value (and/or the depth check fires). This preserves the original's "shadow stack of `cipher(return target)`, compared against the actual return target" method, block-grained, with no `LR` reads and no `__cfi_ret` function.
 
 **Reinforcement:** the `__cfi_call(cont_idx)` immediate and the `__bb_verify_ret(cont_idx)` immediate are part of their blocks' hashed content, so tampering either CFI immediate is caught by the integrity check.
 
@@ -118,16 +118,18 @@ Limitation: tail calls / `longjmp` / exceptions / non-returning calls are out of
 Faithful C port (32-bit words, α=8, β=3, 27 rounds, 128-bit key). The key is a full 128-bit (4×`uint32_t`); the block is 64-bit (2×`uint32_t`). Plaintext = `(counter + off_i) mod 2^64` as two little-endian 32-bit words; output 64-bit. **Validated against the published Speck64/128 test vectors** (see §11) before any QEMU run. A 256-entry (or full) round-key table is precomputed once at startup from the loaded key, so per-block `Speck` is a tight 27-round loop over `uint32_t` (`ROR`/`ROL`/`+`/`^`), no S-box, no tables, constant-time.
 
 ### 8.2 `ledger.c`
-- `__bb_verify(uint32_t i)` — integrity only:
+- `verify_block(uint32_t i)` → returns the computed `tag` (shared by integrity and CFI):
   1. `e = ledger[i]`; `cstart = text_base + e.off + 4`.
   2. `h = FNV1a64((const uint8_t*)cstart, e.clen)`.
   3. `prf = Speck(counter + e.off, key)`.
   4. `tag = XORfold_n(prf ^ h, n)`.
-  5. if `tag != e.tag` → `cfi_fault(i, tag, e.tag)`.
-- `__bb_verify_ret(uint32_t i)` — integrity (steps 1–5 above, which already compute `prf = Speck(counter + e.off, key)`) **then** backward-CFI pop, **reusing that `prf`** (no second cipher at return):
-  6. `expected = shadow_pop()`; if `prf != expected` → `cfi_fault(i, ...)`. Speck is a bijection, so `prf == expected` iff this block's `off` equals the caller's expected return offset — zero collision, perfect check.
-- `__cfi_call(uint32_t cont_idx)` — backward-CFI push: `shadow_push(Speck(counter + ledger[cont_idx].off, key))`.
-- Shadow stack: `uint64_t shadow[SHADOW_DEPTH]` (e.g., 64) in `.bss`; `uint16_t depth`; push/pop with depth check (under/overflow → `cfi_fault`).
+  5. if `tag != e.tag` → `cfi_fault(i, tag, e.tag)` (integrity).
+  6. `return tag`.
+- `__bb_verify(uint32_t i)` — integrity only: `(void)verify_block(i);`
+- `__bb_verify_ret(uint32_t i)` — integrity (step 1–6, which already computed `tag`) **then** backward-CFI pop, **reusing that `tag`** (no extra cipher):
+  7. `expected = shadow_pop()`; if `tag != expected` → `cfi_fault(i, tag, expected)`. `expected` is `ledger[cont].tag` (pushed at the call); at n=32 the probability a *different* block's tag collides is ~blocks/2³² ≈ 0.
+- `__cfi_call(uint32_t cont_idx)` — backward-CFI push: `shadow_push(ledger[cont_idx].tag)` — a **memory read, no Speck**.
+- Shadow stack: `uint32_t shadow[SHADOW_DEPTH]` (e.g., 64) in `.bss`; `uint16_t depth`; push/pop with depth check (under/overflow → `cfi_fault`).
 - None of `__bb_verify`/`__bb_verify_ret`/`__cfi_call` read `LR`; all inputs come from the passed `i` and the loaded globals.
 
 ### 8.3 `semihost.c`
@@ -185,7 +187,7 @@ Host build `iot/test/speck_hosttest.c`: feeds identical `(key, counter, offset)`
 
 - **In scope:** runtime software attacks by an attacker who can modify code bytes and/or overwrite return addresses but does **not** extract the embedded key (e.g., remote exploit, buffer overflow). Integrity: modifying any instrumented block's bytes (incl. CFI immediates) is detected at the next `__bb_verify`/`__bb_verify_ret`. Backward CFI: a return to a non-expected target is detected at the return-target block's `__bb_verify_ret` (popped value ≠ expected) or via shadow-stack imbalance.
 - **Out of scope:** physical key extraction (key resides in SRAM/flash), tail calls / `longjmp` / exceptions, attacks on the runtime functions themselves (`.text.cfi`) or the ledger table in SRAM (these are trusted — protecting them needs a TEE/hardware root, future work), and the inherent `1/2^n` per-block forgery probability bounded by the chosen tag width `n`.
-- **Tag-width note:** the default `n=32` gives a ~2⁻³² per-block online forgery bound (strong); Speck's role is to make `prf_i` unpredictable per block so the tag cannot be precomputed without the key. (The integrity pillar is the n-bit-bounded one; backward CFI uses the full 64-bit `prf` and is zero-collision.) Lowering `n` trades SRAM/runtime for weaker per-block guarantees; raising it beyond 32 gives diminishing returns against the SRAM cost.
+- **Tag-width note:** the default `n=32` gives a ~2⁻³² per-block online forgery bound (strong); Speck's role is to make `prf_i` unpredictable per block so the tag cannot be precomputed without the key. Both pillars are n-bit-bounded: integrity by the online forgery bound, backward CFI by the cross-block tag-collision probability (~blocks/2ⁿ, ≈ 0 at n=32). Lowering `n` trades SRAM/runtime for weaker per-block guarantees; raising it beyond 32 gives diminishing returns against the SRAM cost.
 
 ## 13. Future work (out of Core scope)
 - ROP attack demo + instrumentation-overhead measurement (block-level vs original instruction-level).
