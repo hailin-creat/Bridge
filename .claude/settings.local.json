@@ -7,7 +7,13 @@
       "Bash(git add *)",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"chore: initial BRIDGE snapshot \\(original mechanism\\)\")",
       "Bash(bash iot/test/check_speck.sh)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(speck\\): Speck64/128 cipher + host/Python cross-check \\(passes\\)\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(speck\\): Speck64/128 cipher + host/Python cross-check \\(passes\\)\")",
+      "Bash(clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -nostdlib -fuse-ld=lld -T iot/app/link.ld iot/app/startup.s iot/app/hello.c iot/runtime/semihost.c -o build/hello.elf)",
+      "Bash(echo \"=== build rc=$? ===\")",
+      "Bash(llvm-readelf -S build/hello.elf)",
+      "Bash(timeout 5 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/hello.elf)",
+      "Bash(echo \"=== qemu rc=$? ===\")",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(harness\\): bare-metal semihosting + startup + linker \\(hello on QEMU, exit codes via SYS_EXIT_EXTENDED\\)\")"
     ]
   }
 }
