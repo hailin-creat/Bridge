@@ -13,7 +13,9 @@
       "Bash(llvm-readelf -S build/hello.elf)",
       "Bash(timeout 5 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/hello.elf)",
       "Bash(echo \"=== qemu rc=$? ===\")",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(harness\\): bare-metal semihosting + startup + linker \\(hello on QEMU, exit codes via SYS_EXIT_EXTENDED\\)\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(harness\\): bare-metal semihosting + startup + linker \\(hello on QEMU, exit codes via SYS_EXIT_EXTENDED\\)\")",
+      "Bash(rm -f build/err_*.txt)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(runtime\\): ledger verify/cfi hooks, shadow stack, loader, fault\")"
     ]
   }
 }
