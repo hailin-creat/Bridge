@@ -23,7 +23,13 @@
       "Bash(echo \"=== compile rc=$? ===\")",
       "Bash(llvm-objdump -d build/tiny.o)",
       "Bash(llvm-objdump -dr build/tiny.o)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(pass\\): LLVM new-PM BridgePass \\(entry verify + after-call CFI; fix self-instrumentation + use OptimizerLastEP\\)\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(pass\\): LLVM new-PM BridgePass \\(entry verify + after-call CFI; fix self-instrumentation + use OptimizerLastEP\\)\")",
+      "Bash(clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -nostdlib -fuse-ld=lld -T iot/app/link.ld -I iot/runtime -fpass-plugin=build/pass/BridgePass.so iot/app/startup.s iot/test/tiny.c iot/test/stubs.c -o build/tiny.elf)",
+      "Bash(echo \"=== link rc=$? ===\")",
+      "Bash(llvm-objdump -d build/tiny.elf)",
+      "Bash(python3 iot/gen/gen_ledger.py build/tiny.elf --bit 32)",
+      "Bash(cd *)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(gen\\): block-granular ledger generator \\(harden readelf/objdump parsing; tags cross-check\\)\")"
     ]
   }
 }
