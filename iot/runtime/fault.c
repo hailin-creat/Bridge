@@ -1,13 +1,13 @@
 #include "semihost.h"
 #include <stdint.h>
 
-__attribute__((section(".text.cfi"), noinline))
+__attribute__((section(".cfi"), noinline))
 static void put_hex(char *buf, uint32_t v){
     const char *h = "0123456789abcdef";
     for (int i = 7; i >= 0; i--){ buf[i] = h[v & 0xf]; v >>= 4; }
 }
 
-__attribute__((section(".text.cfi"), noinline, noreturn))
+__attribute__((section(".cfi"), noinline, noreturn))
 void cfi_fault(uint32_t id, uint32_t got, uint32_t exp){
     char msg[96];
     char *p = msg;

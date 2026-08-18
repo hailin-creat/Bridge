@@ -18,20 +18,20 @@ static inline int semihost(int op, const void *arg) {
 }
 static unsigned mylen(const char *s){ unsigned n=0; while(s[n]) n++; return n; }
 
-__attribute__((section(".text.cfi"), noinline, used))
+__attribute__((section(".cfi"), noinline, used))
 void sh_write0(const char *s){ semihost(SH_WRITE0, s); }
 
-__attribute__((section(".text.cfi"), noinline, used))
+__attribute__((section(".cfi"), noinline, used))
 int sh_open(const char *path, int mode){
     uint32_t a[3] = {(uint32_t)path, (uint32_t)mode, mylen(path)};
     return semihost(SH_OPEN, a);
 }
-__attribute__((section(".text.cfi"), noinline, used))
+__attribute__((section(".cfi"), noinline, used))
 int sh_read(int fd, void *buf, unsigned n){
     uint32_t a[3] = {(uint32_t)fd, (uint32_t)buf, n};
     return semihost(SH_READ, a);
 }
-__attribute__((section(".text.cfi"), noinline, used, noreturn))
+__attribute__((section(".cfi"), noinline, used, noreturn))
 void sh_exit(int code){
     uint32_t a[2] = {ADP_Stopped_ApplicationExit, (uint32_t)code};
     semihost(SH_EXIT_EXTENDED, a);

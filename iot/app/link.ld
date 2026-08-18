@@ -15,7 +15,7 @@ SECTIONS {
         . = ALIGN(4);
         __text_end__ = .;
     } > RAM
-    .text.cfi : { *(.text.cfi*) } > RAM
+    .cfi : { KEEP(*(.cfi*)) } > RAM
     .rodata : { *(.rodata*) } > RAM
     .data : { . = ALIGN(4); *(.data*) } > RAM
     .ledger : {

@@ -17,7 +17,7 @@ static bool shouldSkip(Function &F) {
         n == "cfi_fault" || n.starts_with("speck_") || n.starts_with("sh_") ||
         n == "bridge_init")
         return true;
-    if (F.getSection().starts_with(".text.cfi")) return true;
+    if (F.getSection().starts_with(".cfi")) return true;
     return false;
 }
 

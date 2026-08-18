@@ -49,10 +49,10 @@ static uint32_t verify_block(uint32_t id){
     return tag;
 }
 
-__attribute__((section(".text.cfi"), noinline))
+__attribute__((section(".cfi"), noinline))
 void __bb_verify(uint32_t id){ (void)verify_block(id); }
 
-__attribute__((section(".text.cfi"), noinline))
+__attribute__((section(".cfi"), noinline))
 void __bb_verify_ret(uint32_t id){
     uint32_t tag = verify_block(id);                /* integrity; reuses tag for CFI */
     if (g_depth == 0) cfi_fault(id, 0u, 1u);
@@ -60,7 +60,7 @@ void __bb_verify_ret(uint32_t id){
     if (tag != expected) cfi_fault(id, tag, expected);
 }
 
-__attribute__((section(".text.cfi"), noinline))
+__attribute__((section(".cfi"), noinline))
 void __cfi_call(uint32_t cont_id){
     if (cont_id >= g_nblocks) cfi_fault(cont_id, 0xDEADu, 0xBEEFu);
     if (g_depth >= BRIDGE_SHADOW_DEPTH) cfi_fault(cont_id, 0u, 2u);
@@ -68,7 +68,7 @@ void __cfi_call(uint32_t cont_id){
 }
 
 /* ---- init: read the embedded ledger image from SRAM (no file I/O) ---- */
-__attribute__((section(".text.cfi"), noinline))
+__attribute__((section(".cfi"), noinline))
 void bridge_init(void){
     g_depth = 0;
     if (g_ledger_img.magic != BRIDGE_MAGIC){ sh_write0("ERR ledger magic\n"); sh_exit(4); }

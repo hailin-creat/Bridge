@@ -101,24 +101,39 @@ def main():
         return bytes(blob[start:start + clen])
 
     blocks = find_blocks(disasm(a.exe), text_base, text_end)
-    ids = [i for _, i in blocks]
-    if ids != list(range(len(ids))):
-        raise RuntimeError("ids not dense 0..N-1: %s..." % ids[:20])
+    # NOTE: the backend reorders blocks for layout, so address order != id order.
+    # Key the ledger by id (parsed from the movw); bounds (clen) use address
+    # neighbours. Verify ids are dense 0..N-1 as a SET, not in address order.
+    ledger = {}   # id -> (off, clen, tag)
+    for k, (call_addr, bid) in enumerate(blocks):
+        nxt = blocks[k + 1][0] if k + 1 < len(blocks) else text_end
+        clen = nxt - call_addr - 4
+        off = call_addr - text_base
+        c = content(call_addr, clen)
+        ledger.setdefault(bid, (off, clen, None))   # tag filled below
 
     counter = random.getrandbits(64)
     key = [random.getrandbits(32) for _ in range(4)]
     rk = speck_ks(key)
 
-    # binary image: header + entries (layout matches runtime struct bridge_image)
-    img = struct.pack("<IIQ4I", BRIDGE_MAGIC, len(blocks), counter,
-                      key[0], key[1], key[2], key[3])
-    for k, (call_addr, _i) in enumerate(blocks):
-        nxt = blocks[k + 1][0] if k + 1 < len(blocks) else text_end
-        clen = nxt - call_addr - 4
-        off = call_addr - text_base
-        c = content(call_addr, clen)
+    # compute tags (needs key/counter, which are random per build)
+    for bid in list(ledger):
+        off, clen, _ = ledger[bid]
+        c = content(text_base + off, clen)   # re-fetch by off for safety
         prf = speck_enc(rk, (counter + off) & MASK64)
         tag = xorfold(prf ^ fnv1a64(c), n)
+        ledger[bid] = (off, clen, tag)
+
+    ids_sorted = sorted(ledger.keys())
+    if ids_sorted != list(range(len(ids_sorted))):
+        raise RuntimeError("ids not dense 0..N-1: %s..." % ids_sorted[:20])
+
+    # binary image: header + entries in ID order 0..N-1 (runtime indexes by id)
+    nblocks = len(ledger)
+    img = struct.pack("<IIQ4I", BRIDGE_MAGIC, nblocks, counter,
+                      key[0], key[1], key[2], key[3])
+    for bid in range(nblocks):
+        off, clen, tag = ledger[bid]
         img += struct.pack("<IHHI", off, clen, 0, tag)   # 12 bytes: off,clen,pad,tag
 
     # patch the .ledger section in place

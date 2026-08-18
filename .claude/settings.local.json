@@ -48,7 +48,26 @@
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: iot README + verified end-to-end \\(speck, build, clean=exit0, tamper=FAULT\\)\")",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'refactor\\(cfi\\): push ledger[cont].tag \\(not prf\\); compare computed tag at return *)",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'docs: sync spec + README to tag-based backward CFI \\(0 Speck/call\\) *)",
-      "Bash(llvm-objdump -s -j .ledger build/app.elf)"
+      "Bash(llvm-objdump -s -j .ledger build/app.elf)",
+      "Bash(qemu-system-arm -help)",
+      "Bash(dpkg -L qemu-system-arm)",
+      "Bash(dpkg -L qemu-system-common)",
+      "Bash(clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -nostdlib -fuse-ld=lld -T iot/app/link.ld -I iot/runtime iot/app/startup.s /tmp/dwt_probe.c iot/runtime/semihost.c -o build/dwt.elf)",
+      "Bash(timeout 5 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/dwt.elf)",
+      "Bash(timeout 5 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -d exec -D /tmp/exec.log -kernel build/dwt.elf)",
+      "Bash(python3 -)",
+      "Bash(llvm-objdump -d build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x20005af0 --stop-address=0x20005b10 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x20005ad0 --stop-address=0x20005b14 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x20005818 --stop-address=0x20005868 build/cm_inst.elf)",
+      "Bash(python3 iot/gen/gen_ledger.py build/block_heavy_inst.elf --bit 32)",
+      "Bash(llvm-objdump -d build/block_heavy_inst.elf)",
+      "Bash(timeout 5 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/call_heavy_base.elf)",
+      "Bash(timeout 60 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/call_heavy_inst.elf)",
+      "Bash(llvm-objdump -d build/two.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x20000000 --stop-address=0x20000030 build/two.elf)",
+      "Bash(git checkout *)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'wip: performance/ scaffolding + CoreMark port + id-keyed generator *)"
     ]
   }
 }
