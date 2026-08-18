@@ -1,0 +1,94 @@
+# BRIDGE — Basic-Block Runtime Protection for IoT (LLVM + QEMU Cortex-M)
+
+A port of the BRIDGE security mechanism (instruction-level integrity ledger +
+backward-edge CFI, originally GDB-driven) to **basic-block granularity** on a
+bare-metal ARM Cortex-M3 target, instrumented by an **LLVM pass** and run on
+**QEMU**. The lightweight cipher **PRESENT** is replaced by the
+software-oriented **Speck64/128**, and the tag is **32-bit**.
+
+Design spec: `docs/superpowers/specs/2026-08-18-bridge-basic-block-iot-design.md`
+Implementation plan: `docs/superpowers/plans/2026-08-18-bridge-basic-block-iot.md`
+
+The original mechanism (`Ledger_cfi.py`, `Ledger_generate.py`) is untouched.
+
+## How it works (two pillars, methods unchanged from the original)
+
+1. **Block integrity ledger.** Offline, `gen_ledger.py` computes one tag per
+   basic block: `tag = XORfold_32( Speck(counter+off) ^ FNV1a64(content) )`,
+   where `off` is the block's entry offset and `content` is the block's real
+   instruction bytes. The LLVM pass inserts `__bb_verify(id)` at each block
+   entry; the runtime recomputes the tag from **live SRAM** and faults on
+   mismatch — detecting code tampering.
+2. **Backward-edge CFI (shadow return stack).** Around each call the pass
+   inserts `__cfi_call(cont_id)` before and `__bb_verify_ret(cont_id)` after.
+   `__cfi_call` pushes `Speck(cont.off)`; `__bb_verify_ret` pops and compares
+   against the **already-computed integrity `prf`** (no second cipher, no `LR`
+   read). Speck is a bijection, so the check is zero-collision.
+
+Backward CFI costs 1 Speck per call (the push); the return-side compare is free
+via reuse. The cipher must run at runtime (pre-computing/embedding the
+position-PRF would expose it and let an attacker forge tags).
+
+## Dependencies (Ubuntu 24.04 / noble — LLVM 18)
+
+```bash
+sudo apt update
+sudo apt install -y clang llvm llvm-dev lld cmake ninja-build qemu-system-arm
+```
+No Python packages needed (the generator uses the stdlib + the LLVM tools).
+
+## Build & run
+
+```bash
+bash iot/test/check_speck.sh     # Speck C<->Python cross-check (correctness gate)
+bash iot/build.sh                # build pass + runtime + app.elf + Ledger.txt + parameter.txt
+bash iot/run.sh clean            # clean run  -> all blocks verify, exit 0
+bash iot/run.sh attack           # tamper run -> BRIDGE FAULT, exit 1
+```
+
+Expected outputs:
+- **clean**: `BRIDGE ledger loaded` / `BRIDGE demo start` / `....` / `ok`, exit 0.
+- **attack**: `ATTACK: flipped a code byte` / `BRIDGE FAULT id=... got=... exp=...`, exit 1.
+
+## Sample app (`iot/app/main.c`)
+
+A small IoT-style program: a sensor-index → temperature lookup with branches
+and a `noinline` helper call inside a loop — so both the integrity ledger and
+the shadow-return-stack CFI are exercised.
+
+## File map
+
+```
+iot/
+  pass/      CMakeLists.txt  BridgePass.cpp     # LLVM new-PM plugin (host .so)
+  runtime/   speck.[ch] ledger.[ch] semihost.[ch] fault.[ch]   # Cortex-M C runtime
+  app/       main.c  startup.s  link.ld          # sample app + vectors + linker
+  gen/       speck_ref.py  gen_ledger.py         # Python Speck ref + ledger generator
+  test/      speck_hosttest.c check_speck.sh host_verify.c stubs.c tiny.c
+  build.sh   run.sh   README.md
+```
+
+## Threat model & limitations
+
+- **In scope:** runtime software attacks (code-byte modification, return-address
+  overwrite) by an attacker who does **not** extract the embedded key. Integrity
+  detects any tampered instrumented block at the next `__bb_verify`; backward CFI
+  detects a return to a non-expected block (shadow-stack mismatch or imbalance).
+- **Out of scope:** physical key extraction (key resides in SRAM/flash), tail
+  calls / `longjmp` / exceptions, and attacks on the runtime functions or the
+  SRAM ledger table (trusted — protecting them needs a TEE/hardware root). The
+  integrity pillar's per-block online forgery bound is `1/2^32` (the 32-bit
+  tag); backward CFI is zero-collision (full 64-bit `prf`).
+- Built at `-O2`; the pass hooks the optimizer-last extension point so blocks
+  are final (no unroll-induced duplication). `.text` is linked into SRAM so the
+  write-tamper demo works under QEMU.
+
+## Notes / known build specifics
+
+- The pass uses `registerOptimizerLastEPCallback` (the
+  `registerFullPipelineOptimizationLevelEPCallback` from the plan does not exist
+  in LLVM 18).
+- Semihosting exit codes use `SYS_EXIT_EXTENDED` (0x20); plain `SYS_EXIT` (0x18)
+  always returned 1 on this QEMU.
+- The runtime's key parser skips the `Key:` label via `:` because the `e` in
+  `Key:` is itself a hex digit.
