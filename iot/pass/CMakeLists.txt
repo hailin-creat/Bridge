@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.20)
+project(BridgePass LANGUAGES CXX)
+find_package(LLVM 18.1.3 REQUIRED CONFIG)
+message(STATUS "Using LLVM ${LLVM_PACKAGE_VERSION}")
+add_library(BridgePass MODULE BridgePass.cpp)
+target_compile_features(BridgePass PRIVATE cxx_std_17)
+target_include_directories(BridgePass PRIVATE ${LLVM_INCLUDE_DIRS})
+target_compile_definitions(BridgePass PRIVATE ${LLVM_DEFINITIONS})
+# plugins export llvmGetPassPluginInfo; ensure it is not stripped
+target_link_options(BridgePass PRIVATE "-Wl,--undefined=llvmGetPassPluginInfo")
+set_target_properties(BridgePass PROPERTIES PREFIX "")

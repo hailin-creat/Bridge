@@ -15,7 +15,14 @@
       "Bash(echo \"=== qemu rc=$? ===\")",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(harness\\): bare-metal semihosting + startup + linker \\(hello on QEMU, exit codes via SYS_EXIT_EXTENDED\\)\")",
       "Bash(rm -f build/err_*.txt)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(runtime\\): ledger verify/cfi hooks, shadow stack, loader, fault\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(runtime\\): ledger verify/cfi hooks, shadow stack, loader, fault\")",
+      "Bash(cmake -S iot/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release)",
+      "Bash(cmake --build build/pass)",
+      "Bash(echo \"=== rc=$? ===\")",
+      "Bash(clang -O2 --target=armv7m-none-eabi -mcpu=cortex-m3 -fpass-plugin=build/pass/BridgePass.so -ffreestanding -nostdlib -c iot/test/tiny.c -o build/tiny.o)",
+      "Bash(echo \"=== compile rc=$? ===\")",
+      "Bash(llvm-objdump -d build/tiny.o)",
+      "Bash(llvm-objdump -dr build/tiny.o)"
     ]
   }
 }
