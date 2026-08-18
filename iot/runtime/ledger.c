@@ -83,9 +83,12 @@ static void load_parameter(void){
     while (*p && !(*p >= '0' && *p <= '9')) p++;
     g_counter = 0;
     while (*p >= '0' && *p <= '9'){ g_counter = g_counter*10 + (*p-'0'); p++; }
-    /* parse Key: <32 hex> */
+    /* parse Key: <32 hex> -- skip past the "Key:" label; its 'e' is a hex
+     * digit, so we cannot just skip non-hex chars (we would stop on the 'e'). */
     while (*p && *p != 'K') p++;                      /* find "Key:" */
-    while (*p && !( (*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F') || (*p >= '0' && *p <= '9') )) p++;
+    while (*p && *p != ':') p++;                      /* skip to ':' */
+    p++;                                              /* past ':' */
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
     uint8_t bytes[16];
     for (int i = 0; i < 16; i++) bytes[i] = (uint8_t)((hexnyb2(p[2*i]) << 4) | hexnyb2(p[2*i+1]));
     uint32_t k[4];

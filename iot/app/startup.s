@@ -25,7 +25,8 @@ Reset_Handler:
     bcs 2f
     stmia r0!, {r2}
     b 1b
-2:  bl main
+2:  bl bridge_init
+    bl main
     movs r0, #0
     bl sh_exit
 3:  b 3b
