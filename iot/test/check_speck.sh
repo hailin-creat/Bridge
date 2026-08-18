@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 mkdir -p build
 clang -O2 -I iot/runtime iot/test/speck_hosttest.c iot/runtime/speck.c -o build/speck_hosttest
 ./build/speck_hosttest > build/speck_c.txt

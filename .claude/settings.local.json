@@ -6,7 +6,8 @@
       "Bash(git init *)",
       "Bash(git add *)",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"chore: initial BRIDGE snapshot \\(original mechanism\\)\")",
-      "Bash(bash iot/test/check_speck.sh)"
+      "Bash(bash iot/test/check_speck.sh)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"feat\\(speck\\): Speck64/128 cipher + host/Python cross-check \\(passes\\)\")"
     ]
   }
 }
