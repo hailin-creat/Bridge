@@ -26,8 +26,13 @@ struct BridgePass : PassInfoMixin<BridgePass> {
         LLVMContext &ctx = M.getContext();
         Type *I32  = Type::getInt32Ty(ctx);
         Type *Void = Type::getVoidTy(ctx);
+        /* __bb_verify is LR-based (no arg) -- the runtime derives the block's
+         * offset from its own LR. This avoids the backend eliding/reordering
+         * a "mov r0,#id" arg-load at join/loop-header blocks. __cfi_call and
+         * __bb_verify_ret keep their cont arg (they sit mid-block / at a
+         * single-predecessor return target, so their arg-load is not elided). */
         FunctionCallee bbv  = M.getOrInsertFunction("__bb_verify",
-                                  FunctionType::get(Void, {I32}, false));
+                                  FunctionType::get(Void, {}, false));
         FunctionCallee bbvr = M.getOrInsertFunction("__bb_verify_ret",
                                   FunctionType::get(Void, {I32}, false));
         FunctionCallee cfic = M.getOrInsertFunction("__cfi_call",
@@ -56,10 +61,9 @@ struct BridgePass : PassInfoMixin<BridgePass> {
                         calls.push_back(CB);
                     }
 
-                /* (2) block-entry integrity verify */
-                uint32_t id = nextId++;
+                /* (2) block-entry integrity verify (LR-based: no arg/id) */
                 IRBuilder<> entry(&*B.getFirstInsertionPt());
-                entry.CreateCall(bbv, {ConstantInt::get(I32, id)});
+                entry.CreateCall(bbv, {});
                 changed = true;
 
                 /* (3) around each real call: CFI push before, verify-ret after */

@@ -67,7 +67,8 @@
       "Bash(llvm-objdump -d build/two.elf)",
       "Bash(llvm-objdump -d --section=.text --start-address=0x20000000 --stop-address=0x20000030 build/two.elf)",
       "Bash(git checkout *)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'wip: performance/ scaffolding + CoreMark port + id-keyed generator *)"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'wip: performance/ scaffolding + CoreMark port + id-keyed generator *)",
+      "Bash(awk '{print $1}')"
     ]
   }
 }

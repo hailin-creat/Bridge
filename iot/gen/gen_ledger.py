@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Block-granular BRIDGE ledger generator (EMBEDDED variant).
+"""Block-granular BRIDGE ledger generator (EMBEDDED, LR-based variant).
 
-For each __bb_verify[_ret] call site in .text:
+__bb_verify is LR-based (no arg): the generator finds `bl __bb_verify` sites by
+address (no id). __bb_verify_ret has a `cont` arg (mov r0,#cont before it); the
+generator pairs it with the block's offset to build the id2off[] map. __cfi_call
+is ignored (it sits in the caller block's hashed content).
+
+For each block (bb_verify or bb_verify_ret call site):
   off  = call_addr - text_base
-  clen = next_call_addr - call_addr - 4   (content = bytes after the 4-byte verify call)
+  clen = next_call_addr - call_addr - 4   (content = bytes after the 4-byte call)
   tag  = XORfold_n( Speck(counter+off) ^ FNV1a64(content) )
 
-Then PATCH the binary ledger image into the reserved .ledger section of the
-ELF (in place), so the runtime reads it straight from SRAM -- no Ledger.txt /
-parameter.txt, no semihosting file I/O at startup.
-
-Binary image layout (must match runtime ledger.h `struct bridge_image`):
-  header:  struct.pack("<IIQ4I", magic, nblocks, counter, k0,k1,k2,k3)   # 32 bytes
-  entries: struct.pack("<IHHI", off, clen, 0, tag) per block             # 12 bytes
+Then PATCH the binary image into the reserved .ledger section of the ELF.
+Image layout (matches runtime struct bridge_image):
+  header  : struct.pack("<IIIIQ4I", magic, nblocks, nid, 0, counter, k0..k3)  # 40B
+  entries : struct.pack("<IHHI", off, clen, 0, tag) each, sorted by off          # 12B
+  id2off  : struct.pack("<I", idx) each, in cont order 0..nid-1                 # 4B
 """
 import sys, re, subprocess, random, argparse, struct
 from speck_ref import speck_ks, speck_enc
@@ -40,7 +43,6 @@ def xorfold(v, n):
 
 
 def readelf_section(path, name):
-    """Return (vma_addr, file_offset, size) of a named PROGBITS section."""
     out = subprocess.run(["llvm-readelf", "-S", "-W", path],
                          capture_output=True, text=True).stdout
     pat = r"\.%s\s+PROGBITS\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)" % name
@@ -58,13 +60,16 @@ def disasm(path):
 
 ADDR_RE = re.compile(r"^\s*([0-9a-fA-F]+):")
 MOV_RE = re.compile(r"mov[\w.]*\s+r0,\s+#0x([0-9a-fA-F]+)")
-CALL_RE = re.compile(r"bl\s+(?:0x)?[0-9a-fA-F]+\s+<__bb_verify(?:_ret)?>")
+CALL_BBV_RE  = re.compile(r"bl\s+(?:0x)?[0-9a-fA-F]+\s+<__bb_verify>")      # exact
+CALL_BBVR_RE = re.compile(r"bl\s+(?:0x)?[0-9a-fA-F]+\s+<__bb_verify_ret>")
+# __cfi_call is ignored (part of caller block content).
 
 
 def find_blocks(dis, text_base, text_end):
-    """Return [(call_addr, id)] for each __bb_verify[_ret] call in .text."""
+    """Return [(addr, kind, cont)] in address order. kind: 'bbv' (cont=None) or
+    'bbvr' (cont=int from the preceding mov r0,#cont). __cfi_call ignored."""
     blocks = []
-    last_id = None
+    last_mov = None
     for line in dis.splitlines():
         m = ADDR_RE.match(line)
         if not m:
@@ -72,15 +77,18 @@ def find_blocks(dis, text_base, text_end):
         addr = int(m.group(1), 16)
         if not (text_base <= addr < text_end):
             continue
-        if CALL_RE.search(line):
-            if last_id is None:
-                raise RuntimeError("verify call without preceding mov r0,#id @ %x" % addr)
-            blocks.append((addr, last_id))
-            last_id = None
+        if CALL_BBVR_RE.search(line):
+            if last_mov is None:
+                raise RuntimeError("__bb_verify_ret without preceding mov r0,#cont @ %x" % addr)
+            blocks.append((addr, "bbvr", last_mov))
+            last_mov = None
+            continue
+        if CALL_BBV_RE.search(line):
+            blocks.append((addr, "bbv", None))   # no arg
             continue
         mv = MOV_RE.search(line)
         if mv:
-            last_id = int(mv.group(1), 16)
+            last_mov = int(mv.group(1), 16)
     return blocks
 
 
@@ -101,40 +109,50 @@ def main():
         return bytes(blob[start:start + clen])
 
     blocks = find_blocks(disasm(a.exe), text_base, text_end)
-    # NOTE: the backend reorders blocks for layout, so address order != id order.
-    # Key the ledger by id (parsed from the movw); bounds (clen) use address
-    # neighbours. Verify ids are dense 0..N-1 as a SET, not in address order.
-    ledger = {}   # id -> (off, clen, tag)
-    for k, (call_addr, bid) in enumerate(blocks):
-        nxt = blocks[k + 1][0] if k + 1 < len(blocks) else text_end
-        clen = nxt - call_addr - 4
-        off = call_addr - text_base
-        c = content(call_addr, clen)
-        ledger.setdefault(bid, (off, clen, None))   # tag filled below
 
     counter = random.getrandbits(64)
     key = [random.getrandbits(32) for _ in range(4)]
     rk = speck_ks(key)
 
-    # compute tags (needs key/counter, which are random per build)
-    for bid in list(ledger):
-        off, clen, _ = ledger[bid]
-        c = content(text_base + off, clen)   # re-fetch by off for safety
+    # per-block: off, clen (by address neighbour), tag; collect bbvr cont->off
+    entries = []            # (off, clen, tag) for ALL blocks (bbv + bbvr)
+    bbvr_cont_off = {}      # cont -> off
+    for k, (call_addr, kind, cont) in enumerate(blocks):
+        nxt = blocks[k + 1][0] if k + 1 < len(blocks) else text_end
+        clen = nxt - call_addr - 4
+        off = call_addr - text_base
+        c = content(call_addr, clen)
         prf = speck_enc(rk, (counter + off) & MASK64)
         tag = xorfold(prf ^ fnv1a64(c), n)
-        ledger[bid] = (off, clen, tag)
+        entries.append((off, clen, tag))
+        if kind == "bbvr":
+            bbvr_cont_off[cont] = off
 
-    ids_sorted = sorted(ledger.keys())
-    if ids_sorted != list(range(len(ids_sorted))):
-        raise RuntimeError("ids not dense 0..N-1: %s..." % ids_sorted[:20])
+    # entries sorted by off (runtime binary-searches by off)
+    entries.sort(key=lambda e: e[0])
+    off_to_idx = {off: i for i, (off, _, _) in enumerate(entries)}
 
-    # binary image: header + entries in ID order 0..N-1 (runtime indexes by id)
-    nblocks = len(ledger)
-    img = struct.pack("<IIQ4I", BRIDGE_MAGIC, nblocks, counter,
-                      key[0], key[1], key[2], key[3])
-    for bid in range(nblocks):
-        off, clen, tag = ledger[bid]
-        img += struct.pack("<IHHI", off, clen, 0, tag)   # 12 bytes: off,clen,pad,tag
+    # id2off: cont (dense 0..nid-1) -> entries index
+    nid = len(bbvr_cont_off)
+    if sorted(bbvr_cont_off.keys()) != list(range(nid)):
+        raise RuntimeError("bbvr cont ids not dense 0..%d: %s" % (nid, sorted(bbvr_cont_off.keys())[:20]))
+    id2off = [0] * nid
+    for cont, off in bbvr_cont_off.items():
+        id2off[cont] = off_to_idx[off]
+
+    # image: must match runtime struct bridge_image exactly -- entries[BRIDGE_N_MAX]
+    # is a FIXED-SIZE array, so id2off lives at a fixed offset (40 + N_MAX*12),
+    # NOT right after the nblocks entries.
+    BRIDGE_N_MAX = 256
+    ENTRIES_OFF = 40
+    ID2OFF_OFF = ENTRIES_OFF + BRIDGE_N_MAX * 12          # 4112
+    img = bytearray(ID2OFF_OFF + nid * 4)
+    struct.pack_into("<IIIIQ4I", img, 0, BRIDGE_MAGIC, len(entries), nid, 0,
+                     counter, key[0], key[1], key[2], key[3])
+    for i, (off, clen, tag) in enumerate(entries):
+        struct.pack_into("<IHHI", img, ENTRIES_OFF + i*12, off, clen, 0, tag)   # 12B
+    for cont in range(nid):
+        struct.pack_into("<I", img, ID2OFF_OFF + cont*4, id2off[cont])           # 4B
 
     # patch the .ledger section in place
     led_vma, led_off, led_size = readelf_section(a.exe, "ledger")
@@ -144,8 +162,9 @@ def main():
     blob[led_off:led_off + len(img)] = img
     with open(a.exe, "wb") as f:
         f.write(blob)
-    print("patched %d blocks into %s .ledger (0x%x bytes @ file 0x%x, vma 0x%x, %d-bit tags)"
-          % (len(blocks), a.exe, len(img), led_off, led_vma, n))
+    print("patched %d blocks (%d bb_verify_ret), nid=%d into %s .ledger "
+          "(0x%x bytes @ file 0x%x, %d-bit tags)"
+          % (len(entries), nid, nid, a.exe, len(img), led_off, n))
 
 
 if __name__ == "__main__":
