@@ -85,7 +85,14 @@
       "Bash(python3 iot/gen/gen_ledger.py build/cm_inst.elf --bit 32)",
       "Bash(awk '{print $5,$9}')",
       "Bash(timeout 30 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/cm_base.elf)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'perf: measurement harness + CoreMark validated \\(slowdown ~50x\\) *)"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'perf: measurement harness + CoreMark validated \\(slowdown ~50x\\) *)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: performance/README \\(methodology + results + LR-based fix\\)\")",
+      "Bash(curl -s --max-time 20 https://raw.githubusercontent.com/torvalds/linux/master/lib/siphash.c -o /tmp/ksiphash.c)",
+      "Bash(echo \"rc=$? bytes=$\\(wc -c < /tmp/ksiphash.c \\)\")",
+      "Bash(curl -s --max-time 20 https://raw.githubusercontent.com/torvalds/linux/master/include/linux/siphash.h -o /tmp/ksiphash.h)",
+      "Bash(echo \"rc=$?  bytes=$\\(wc -c < /tmp/ksiphash.h\\)\")",
+      "Bash(bash iot/test/check_hsiphash.sh)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(cipher\\): Half-SipHash \\(32-bit native\\) replaces Speck+FNV+fold for the tag *)"
     ]
   }
 }

@@ -19,7 +19,7 @@ printf "%-12s %8s %8s %9s %10s %10s %s\n" bench base_ms inst_ms slowdown base_te
 for b in block_heavy call_heavy crc32 matmul filter; do
   src=performance/benchmarks/$b.c
   clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld iot/app/startup.s $src performance/benchmarks/stub.c iot/runtime/semihost.c -o build/${b}_base.elf 2>/dev/null
-  clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld -fpass-plugin=$PASS iot/app/startup.s $src iot/runtime/semihost.c iot/runtime/speck.c iot/runtime/ledger.c iot/runtime/fault.c -o build/${b}_inst.elf 2>/dev/null
+  clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld -fpass-plugin=$PASS iot/app/startup.s $src iot/runtime/semihost.c iot/runtime/hsiphash.c iot/runtime/ledger.c iot/runtime/fault.c -o build/${b}_inst.elf 2>/dev/null
   python3 iot/gen/gen_ledger.py build/${b}_inst.elf --bit 32 >/dev/null
 
   best_b=9999999; best_i=9999999
