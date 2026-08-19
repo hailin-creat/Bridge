@@ -14,7 +14,7 @@ struct ledger_entry { uint32_t off; uint16_t clen; uint32_t tag; };
  * __cfi_call(cont)/__bb_verify_ret(cont) keep their cont arg and use id2off[]
  * (cont -> entries index). Binary layout MUST match gen_ledger.py's pack(). */
 #define BRIDGE_MAGIC   0x42524944u   /* "BRID" sanity marker (patch happened) */
-#define BRIDGE_N_MAX   256           /* reserved capacity */
+#define BRIDGE_N_MAX   1024           /* reserved capacity */
 
 struct bridge_image {
     uint32_t magic;                 /* @0  BRIDGE_MAGIC                          */

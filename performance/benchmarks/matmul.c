@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define N 8
-#define K 250
+#define K 3000
 static int a[N][N], b[N][N], c[N][N];
 
 int main(void){

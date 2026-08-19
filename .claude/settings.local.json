@@ -68,7 +68,24 @@
       "Bash(llvm-objdump -d --section=.text --start-address=0x20000000 --stop-address=0x20000030 build/two.elf)",
       "Bash(git checkout *)",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'wip: performance/ scaffolding + CoreMark port + id-keyed generator *)",
-      "Bash(awk '{print $1}')"
+      "Bash(awk '{print $1}')",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 100/'   performance/benchmarks/block_heavy.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 8000/'  performance/benchmarks/call_heavy.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 100/'   performance/benchmarks/crc32.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 50/'    performance/benchmarks/matmul.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 200/'   performance/benchmarks/filter.c)",
+      "Bash(python3 performance/measure/static_cost.py build/app.elf)",
+      "Bash(bash performance/measure/run_perf.sh)",
+      "Bash(llvm-objdump -D build/app.elf)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 2000/'   performance/benchmarks/block_heavy.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 200000/' performance/benchmarks/call_heavy.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 20000/'  performance/benchmarks/crc32.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 3000/'   performance/benchmarks/matmul.c)",
+      "Bash(sed -i 's/^#define K [0-9]*/#define K 10000/'  performance/benchmarks/filter.c)",
+      "Bash(python3 iot/gen/gen_ledger.py build/cm_inst.elf --bit 32)",
+      "Bash(awk '{print $5,$9}')",
+      "Bash(timeout 30 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/cm_base.elf)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'perf: measurement harness + CoreMark validated \\(slowdown ~50x\\) *)"
     ]
   }
 }

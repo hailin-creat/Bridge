@@ -4,7 +4,7 @@
 #include "bench.h"
 #include <stdint.h>
 
-#define K 600
+#define K 20000
 static uint8_t buf[256];
 static uint32_t crctab[256];
 

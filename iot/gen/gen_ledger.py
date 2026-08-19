@@ -143,7 +143,7 @@ def main():
     # image: must match runtime struct bridge_image exactly -- entries[BRIDGE_N_MAX]
     # is a FIXED-SIZE array, so id2off lives at a fixed offset (40 + N_MAX*12),
     # NOT right after the nblocks entries.
-    BRIDGE_N_MAX = 256
+    BRIDGE_N_MAX = 1024
     ENTRIES_OFF = 40
     ID2OFF_OFF = ENTRIES_OFF + BRIDGE_N_MAX * 12          # 4112
     img = bytearray(ID2OFF_OFF + nid * 4)

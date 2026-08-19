@@ -4,7 +4,7 @@
 #include "bench.h"
 #include <stdint.h>
 
-#define K 1000
+#define K 10000
 static int16_t samples[256];
 
 int main(void){

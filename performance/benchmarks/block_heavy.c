@@ -5,7 +5,7 @@
 #include "bench.h"
 #include <stdint.h>
 
-#define K 400              /* iterations -- tune so a run is ~0.5-2 s */
+#define K 2000              /* iterations -- tune so a run is ~0.5-2 s */
 static volatile uint8_t data[64];
 
 int main(void){
