@@ -92,7 +92,8 @@
       "Bash(curl -s --max-time 20 https://raw.githubusercontent.com/torvalds/linux/master/include/linux/siphash.h -o /tmp/ksiphash.h)",
       "Bash(echo \"rc=$?  bytes=$\\(wc -c < /tmp/ksiphash.h\\)\")",
       "Bash(bash iot/test/check_hsiphash.sh)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(cipher\\): Half-SipHash \\(32-bit native\\) replaces Speck+FNV+fold for the tag *)"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(cipher\\): Half-SipHash \\(32-bit native\\) replaces Speck+FNV+fold for the tag *)",
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: performance/README updated for Half-SipHash \\(CoreMark 49x->39x\\)\")"
     ]
   }
 }

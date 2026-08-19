@@ -22,35 +22,46 @@ QEMU is **not cycle-accurate** (TCG translation). DWT CYCCNT is not modeled
 
 ## Results (this machine, LLVM 18 / QEMU 8.2)
 
-### Static per-verify cost (faithful) — `static_cost.py build/app.elf`
-| component | instrs |
-|---|---|
-| `__bb_verify` (entry: read LR → off → bsearch call) | 11 |
-| `ledger_bsearch` (binary search by off, ~log N) | 29 |
-| `verify_entry` (integrity: FNV + Speck call + fold + compare) | 125 |
-| `speck_encrypt` (27-round, called from verify_entry) | 49 |
-| **per `__bb_verify` (entry + bsearch + verify_entry + speck)** | **~214 instrs** |
-| per call (`__cfi_call` + `__bb_verify_ret`) | 93 instrs |
+**Tag = Half-SipHash** (32-bit-native keyed PRF over `off‖content`, replaces the
+earlier `Speck(position) ⊕ FNV(content) ⊕ fold`). Numbers below are hsiphash;
+the earlier Speck+FNV numbers are in parens for comparison.
 
-→ Per-block overhead is dominated by **Speck (49) + FNV (in verify_entry) + the
-binary search (29)**. `__cfi_call` is a memory read (no Speck); `__bb_verify_ret`
-reuses the integrity `prf` (no 2nd Speck).
+### Static per-verify cost — `static_cost.py build/app.elf`
+*(static counts are misleading for loop-based funcs; hsiphash_block's 172 is a
+loop body executed ~(1+clen/4+4) times — the wall-clock/dynamic is the real
+measure, see CoreMark below.)*
+| component | instrs (hsiphash) | (was Speck+FNV) |
+|---|---|---|
+| `__bb_verify` (entry: LR→off→bsearch) | 11 | 11 |
+| `ledger_bsearch` (~log N) | 29 | 29 |
+| `verify_entry` (hsiphash call + compare) | 42 | 125 (incl FNV loop) |
+| PRF (`hsiphash_block` / `speck_encrypt`) | 172 | 49 |
+| **per verify (static, misleading)** | **254** | **214** |
+| per call (`__cfi_call`+`__bb_verify_ret`) | 93 | 93 |
+
+→ The PRF (`hsiphash_block`) is the dominant per-verify cost; it scales with
+`clen` (~1 round per 4 content bytes + 4 finalization rounds). `__cfi_call` is a
+memory read; `__bb_verify_ret` reuses the integrity tag (no 2nd PRF).
 
 ### CoreMark (EEMBC, 1000 iterations, 990 blocks, 55 calls)
-- baseline **200 ms** → instrumented **9.95 s** → **~50× slowdown** (wall-clock).
-- `crcfinal` matches baseline and `known_crc[3]` (0xd340) → semantics preserved.
-- `.text`: 18576 → 25480 bytes (**+6.9 KB**) instrumented.
+- baseline **203 ms** → instrumented **7.88 s** → **~39× slowdown** (was ~50×).
+- `crcfinal` 0xd340 matches baseline + `known_crc[3]` → semantics preserved.
+- **~21% faster** than the Speck+FNV tag (9.95 s → 7.88 s). Less than the
+  theoretical ~36% because the PRF is only part of per-verify (bsearch/entry are
+  fixed overhead).
 
 ### Self-written benchmarks (wall-clock, min of 3; baselines startup-inflated → understated)
-| bench | base_ms | inst_ms | slowdown | note |
+| bench | base_ms | inst_ms | slowdown | (was) |
 |---|---|---|---|---|
-| matmul | 24 | 58 | 2.4× | compute-heavy, few blocks/iter (most reliable) |
-| block_heavy | 25 | 48 | 1.9× | many small blocks (understated) |
-| call_heavy | 25 | 261 | 10.4× | call-heavy (CFI); understated |
-| crc32 | 41 | 202 | 4.9× | understated |
-| filter | 27 | 160 | 5.9× | understated |
+| matmul | 25 | 50 | 2.0× | 2.4× |
+| block_heavy | 25 | 56 | 2.2× | 1.9× |
+| call_heavy | 25 | 89 | 3.6× | 10.4× (instrumented 261→89 ms, ~3× faster) |
+| crc32 | 40 | 151 | 3.8× | 4.9× |
+| filter | 28 | 211 | 7.5× | 5.9× |
 
-All instrumented CRCs match their baselines (correctness).
+All instrumented CRCs match baselines (correctness). The clearest hsiphash win is
+**call_heavy** (instrumented 261→89 ms, ~3× faster) — its per-iter cost is
+dominated by the PRF, so the hsiphash speedup shows directly.
 
 ## Run
 
