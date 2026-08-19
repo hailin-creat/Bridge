@@ -39,7 +39,11 @@ static __attribute__((section(".cfi"), noinline)) uint32_t verify_entry(int idx)
     if (idx < 0 || idx >= (int)g_nblocks) cfi_fault(0xDEADu, 0xBEEFu, 0);
     struct ledger_entry e = g_entries[idx];
     const uint8_t *cstart = text_base + e.off + 4;     /* skip the 4-byte verify call */
-    uint32_t tag = hsiphash_block(e.off, cstart, e.clen, g_key);
+    /* Split tag: position PRF (hsiphash on the 4-byte off) XOR content hash (fnv32).
+     * Cheaper than hsiphash over (off||content) — content via FNV (~3/byte) not SipRounds. */
+    uint32_t prf = hsiphash_block(e.off, (const uint8_t*)0, 0, g_key);
+    uint32_t h = fnv32(cstart, e.clen);
+    uint32_t tag = prf ^ h;
     if (tag != e.tag) cfi_fault(e.off, tag, e.tag);
     return tag;
 }

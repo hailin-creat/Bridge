@@ -93,7 +93,16 @@
       "Bash(echo \"rc=$?  bytes=$\\(wc -c < /tmp/ksiphash.h\\)\")",
       "Bash(bash iot/test/check_hsiphash.sh)",
       "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m 'feat\\(cipher\\): Half-SipHash \\(32-bit native\\) replaces Speck+FNV+fold for the tag *)",
-      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: performance/README updated for Half-SipHash \\(CoreMark 49x->39x\\)\")"
+      "Bash(git -c user.name=bridge -c user.email=bridge@local commit -q -m \"docs: performance/README updated for Half-SipHash \\(CoreMark 49x->39x\\)\")",
+      "Bash(sed -i 's/\"__bb_verify\", \"ledger_bsearch\", \"verify_entry\"/\"__bb_verify\", \"verify_block\"/' performance/measure/static_cost.py)",
+      "Bash(sed -i 's/per_verify = counts.get\\(\"__bb_verify\", 0\\) + counts.get\\(\"ledger_bsearch\", 0\\)\\\\\\\\$/per_verify = counts.get\\(\"__bb_verify\", 0\\) + counts.get\\(\"verify_block\", 0\\) +/' performance/measure/static_cost.py)",
+      "Bash(sed -i 's/counts.get\\(\"verify_entry\", 0\\) + counts.get\\(\"hsiphash_block\", 0\\)/counts.get\\(\"hsiphash_block\", 0\\)/' performance/measure/static_cost.py)",
+      "Bash(sed -i 's/entry + bsearch + verify_entry + hsiphash_block/entry + verify_block + hsiphash_block/' performance/measure/static_cost.py)",
+      "Bash(timeout 8 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/block_heavy_base.elf)",
+      "Bash(timeout 8 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/call_heavy_base.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x2000539c --stop-address=0x200053b8 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x200053a0 --stop-address=0x200053c0 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --section=.text --start-address=0x2000619a --stop-address=0x200061b4 build/cm_inst.elf)"
     ]
   }
 }

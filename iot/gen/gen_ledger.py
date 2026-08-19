@@ -17,7 +17,7 @@ Image layout (matches runtime struct bridge_image):
   id2off  : struct.pack("<I", idx) each, in cont order 0..nid-1          # 4B
 """
 import sys, re, subprocess, random, argparse, struct
-from hsiphash_ref import block_tag
+from hsiphash_ref import split_tag
 
 BRIDGE_MAGIC = 0x42524944
 
@@ -99,7 +99,7 @@ def main():
         clen = nxt - call_addr - 4
         off = call_addr - text_base
         c = content(call_addr, clen)
-        tag = block_tag(off, c, key)
+        tag = split_tag(off, c, key)
         entries.append((off, clen, tag))
         if kind == "bbvr":
             bbvr_cont_off[cont] = off

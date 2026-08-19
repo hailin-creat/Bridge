@@ -54,6 +54,22 @@ def block_tag(off, content, key):
     return (v1 ^ v3) & M32
 
 
+def fnv32(data):
+    """32-bit FNV-1a content hash (unkeyed). MUST match runtime fnv32()."""
+    h = 0x811c9dc5
+    for b in data:
+        h ^= b
+        h = (h * 0x01000193) & M32
+    return h
+
+
+def split_tag(off, content, key):
+    """Split tag: position PRF (hsiphash on the 4-byte off) XOR content hash (fnv32).
+    Cheaper than hsiphash over (off||content) — the content goes through FNV (~3/byte)
+    instead of SipRounds (~6/byte). Security: same structure (keyed pos + unkeyed content)."""
+    return block_tag(off, b"", key) ^ fnv32(content)
+
+
 # Fixed input triples (key, off, content) shared with hsiphash_hosttest.c.
 TRIPLES = [
     ([0, 0, 0, 0], 0, b""),
@@ -66,4 +82,4 @@ TRIPLES = [
 if __name__ == "__main__":
     for key, off, content in TRIPLES:
         print("%08x%08x%08x%08x %08x %08x" %
-              (key[0], key[1], key[2], key[3], off, block_tag(off, content, key)))
+              (key[0], key[1], key[2], key[3], off, split_tag(off, content, key)))

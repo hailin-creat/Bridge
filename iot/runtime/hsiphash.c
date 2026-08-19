@@ -56,3 +56,4 @@ uint32_t hsiphash_block(uint32_t off, const uint8_t *content, uint32_t clen,
     HSIPROUND(v0,v1,v2,v3);
     return v1 ^ v3;
 }
+

@@ -20,9 +20,10 @@ static const triple_t T[] = {
 };
 
 int main(void){
-    for (unsigned i = 0; i < sizeof(T)/sizeof(T[0]); i++)
+    unsigned i;
+    for (i = 0; i < sizeof(T)/sizeof(T[0]); i++)
         printf("%08x%08x%08x%08x %08x %08x\n",
                T[i].k[0], T[i].k[1], T[i].k[2], T[i].k[3], T[i].off,
-               hsiphash_block(T[i].off, T[i].content, T[i].clen, T[i].k));
+               hsiphash_block(T[i].off, (const uint8_t*)0, 0, T[i].k) ^ fnv32(T[i].content, T[i].clen));
     return 0;
 }
