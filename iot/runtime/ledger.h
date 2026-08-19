@@ -6,29 +6,23 @@
 
 struct ledger_entry { uint32_t off; uint16_t clen; uint32_t tag; };
 
-/* Embedded ledger image -- reserved .ledger section, patched post-link by
- * gen_ledger.py. The runtime reads it straight from SRAM (no file I/O).
+/* Embedded ledger image -- reserved .ledger section, patched post-link.
  *
- * The tag is now Half-SipHash (hsiphash_block) directly over (off || content)
- * with a 128-bit key -- replaces the old (Speck position-PRF ⊕ FNV content ⊕
- * fold). 32-bit-native ARX, no 64-bit emulation on the Cortex-M3.
+ * Both __bb_verify (block entries) AND the verify after each call (return targets)
+ * are now LR-based — they derive the block's offset from their own LR and hash-lookup
+ * the ledger. No compiler-passed cont arg, no id2off, no shadow stack — the
+ * last_mov/bbvr_cont_off/id2off fragility is eliminated.
  *
- * __bb_verify is LR-based (no arg): it derives the block's offset from its own
- * LR (off = (lr & ~1) - text_base - 4; & ~1 clears the Cortex-M Thumb bit) and
- * binary-searches `entries` (sorted by off). __cfi_call(cont)/__bb_verify_ret(cont)
- * keep their cont arg and use id2off[] (cont -> entries idx). Binary layout
- * MUST match gen_ledger.py's pack(). */
-#define BRIDGE_MAGIC   0x42524944u   /* "BRID" sanity marker (patch happened) */
-#define BRIDGE_N_MAX   1024           /* reserved capacity */
+ * Tag = split: hsiphash(off, 4 bytes, key) ^ fnv32(content). */
+#define BRIDGE_MAGIC   0x42524944u
+#define BRIDGE_N_MAX   1024
+#define BRIDGE_TABLE_SIZE 2048        /* 2× N_MAX → load ≤ 0.5, ~1-2 probes */
 
 struct bridge_image {
-    uint32_t magic;                 /* @0  BRIDGE_MAGIC                          */
-    uint32_t nblocks;               /* @4  # entries (all blocks, sorted by off) */
-    uint32_t nid;                   /* @8  # id2off entries (== # calls)         */
-    uint32_t pad;                   /* @12 align so key/entries are 4-aligned     */
-    uint32_t key[4];                /* @16 128-bit hsiphash key (4 LE words)     */
-    struct ledger_entry entries[BRIDGE_N_MAX]; /* @32 .. sorted by off, 12B each */
-    uint32_t id2off[BRIDGE_N_MAX];             /* cont_id (0..nid-1) -> idx    */
+    uint32_t magic;                 /* @0  */
+    uint32_t nblocks;               /* @4  # entries inserted */
+    uint32_t key[4];                /* @8  128-bit hsiphash key */
+    struct ledger_entry entries[BRIDGE_TABLE_SIZE]; /* @20 hash table */
 };
 
 void bridge_init(void);                        /* read embedded ledger, init speck */

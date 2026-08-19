@@ -102,7 +102,20 @@
       "Bash(timeout 8 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/call_heavy_base.elf)",
       "Bash(llvm-objdump -d --section=.text --start-address=0x2000539c --stop-address=0x200053b8 build/cm_inst.elf)",
       "Bash(llvm-objdump -d --section=.text --start-address=0x200053a0 --stop-address=0x200053c0 build/cm_inst.elf)",
-      "Bash(llvm-objdump -d --section=.text --start-address=0x2000619a --stop-address=0x200061b4 build/cm_inst.elf)"
+      "Bash(llvm-objdump -d --section=.text --start-address=0x2000619a --stop-address=0x200061b4 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --start-address=0x20000180 --stop-address=0x200001a0 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --start-address=0x200045b0 --stop-address=0x200045c4 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --start-address=0x20001234 --stop-address=0x20001244 build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --start-address=0x20002bd0 --stop-address=0x20002bdc build/cm_inst.elf)",
+      "Bash(llvm-objdump -d --start-address=0x20000180 --stop-address=0x20000190 build/cm_a5ec.elf)",
+      "Bash(llvm-objdump -d --start-address=0x200045b6 --stop-address=0x200045c2 build/cm_a5ec.elf)",
+      "Bash(git stash *)",
+      "Bash(git clean *)",
+      "Bash(sed -i 's|#!/usr3/env python3|#!/usr/bin/env python3|' iot/gen/gen_ledger.py)",
+      "Bash(sed -i 's/HEADER = 20/HEADER = 24  # magic\\(4\\) + nblocks\\(4\\) + key[4]\\(16\\)/' iot/gen/gen_ledger.py)",
+      "Bash(sed -i 's|entries[BRIDGE_TABLE_SIZE]; /\\\\* @20 hash table|entries[BRIDGE_TABLE_SIZE]; /* @24 hash table */|' iot/runtime/ledger.h)",
+      "Bash(timeout 15 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/block_heavy_inst.elf)",
+      "Bash(timeout 30 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/call_heavy_inst.elf)"
     ]
   }
 }

@@ -26,19 +26,13 @@ struct BridgePass : PassInfoMixin<BridgePass> {
         LLVMContext &ctx = M.getContext();
         Type *I32  = Type::getInt32Ty(ctx);
         Type *Void = Type::getVoidTy(ctx);
-        /* __bb_verify is LR-based (no arg) -- the runtime derives the block's
-         * offset from its own LR. This avoids the backend eliding/reordering
-         * a "mov r0,#id" arg-load at join/loop-header blocks. __cfi_call and
-         * __bb_verify_ret keep their cont arg (they sit mid-block / at a
-         * single-predecessor return target, so their arg-load is not elided). */
+        /* __bb_verify is LR-based (no arg) — derives off from its own LR and
+         * hash-looks-up the ledger. No cont arg, no shadow stack, no id2off —
+         * the last_mov/bbvr_cont_off fragility is eliminated. The verify after
+         * each call (at the return target) is ALSO __bb_verify — same function. */
         FunctionCallee bbv  = M.getOrInsertFunction("__bb_verify",
                                   FunctionType::get(Void, {}, false));
-        FunctionCallee bbvr = M.getOrInsertFunction("__bb_verify_ret",
-                                  FunctionType::get(Void, {I32}, false));
-        FunctionCallee cfic = M.getOrInsertFunction("__cfi_call",
-                                  FunctionType::get(Void, {I32}, false));
 
-        uint32_t nextId = 0;
         bool changed = false;
         for (Function &F : M) {
             if (shouldSkip(F)) continue;
@@ -55,25 +49,24 @@ struct BridgePass : PassInfoMixin<BridgePass> {
                             if (cn.starts_with("__bb_verify") ||
                                 cn.starts_with("__cfi_") ||
                                 cn == "cfi_fault" || cn.starts_with("speck_") ||
-                                cn.starts_with("sh_") || cn == "bridge_init")
+                                cn.starts_with("sh_") || cn == "bridge_init" ||
+                                cn.starts_with("hsiphash"))
                                 continue;
                         }
                         calls.push_back(CB);
                     }
 
-                /* (2) block-entry integrity verify (LR-based: no arg/id) */
+                /* (2) block-entry integrity verify (LR-based: no arg) */
                 IRBuilder<> entry(&*B.getFirstInsertionPt());
                 entry.CreateCall(bbv, {});
                 changed = true;
 
-                /* (3) around each real call: CFI push before, verify-ret after */
+                /* (3) after each real call: __bb_verify at the return target
+                 *     (LR-based — no cont, no shadow stack, no id2off). */
                 for (CallBase *CB : calls) {
-                    uint32_t cont = nextId++;
-                    IRBuilder<> before(CB);
-                    before.CreateCall(cfic, {ConstantInt::get(I32, cont)});
                     Instruction *afterPt = CB->getNextNode();
                     IRBuilder<> after(afterPt);
-                    after.CreateCall(bbvr, {ConstantInt::get(I32, cont)});
+                    after.CreateCall(bbv, {});
                     changed = true;
                 }
             }
