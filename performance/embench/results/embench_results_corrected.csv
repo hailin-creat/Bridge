@@ -1,0 +1,20 @@
+bench,base_ms,inst_ms,raw_ratio,corrected_ratio,blocks,res_eq,verify_i
+sglib-combined,161.0,7119.0,44.22,51.79,patched 1492 blocks,OK,VERIFY=0x00000001
+slre,218.0,9608.0,44.07,49.40,patched 569 blocks,OK,VERIFY=0x00000001
+wikisort,69.0,2227.0,32.28,48.96,patched 1018 blocks,OK,VERIFY=0x00000001
+qrduino,124.0,4796.0,38.68,47.72,patched 788 blocks,OK,VERIFY=0x00000001
+xgboost,169.0,6503.0,38.48,44.68,patched 370 blocks,OK,VERIFY=0x00000001
+ud,155.0,5576.0,35.97,42.38,patched 448 blocks,OK,VERIFY=0x00000001
+huffbench,132.0,4107.0,31.11,37.81,patched 578 blocks,OK,VERIFY=0x00000001
+nsichneu,284.0,9577.0,33.72,36.74,patched 1122 blocks,OK,VERIFY=0x00000001
+tarfind,183.0,4105.0,22.43,25.67,patched 584 blocks,OK,VERIFY=0x00000001
+aha-mont64,147.0,2449.0,16.66,19.72,patched 386 blocks,OK,VERIFY=0x00000001
+matmult-int,55.0,610.0,11.09,18.90,patched 383 blocks,OK,VERIFY=0x00000001
+nettle-aes,105.0,1413.0,13.46,17.15,patched 440 blocks,OK,VERIFY=0x00000001
+edn,129.0,1587.0,12.30,14.89,patched 408 blocks,OK,VERIFY=0x00000001
+crc32,1852.0,19528.0,10.54,10.67,patched 365 blocks,OK,VERIFY=0x00000001
+picojpeg,470.0,4104.0,8.73,9.15,patched 1057 blocks,OK,VERIFY=0x00000001
+md5sum,428.0,3244.0,7.58,7.97,patched 380 blocks,OK,VERIFY=0x00000001
+nettle-sha256,468.0,2302.0,4.92,5.13,patched 420 blocks,OK,VERIFY=0x00000001
+depthconv,591.0,1945.0,3.29,3.39,patched 379 blocks,OK,VERIFY=0x00000001
+statemate,9045.0,15224.0,1.68,1.68,patched 521 blocks,OK,VERIFY=0x00000001

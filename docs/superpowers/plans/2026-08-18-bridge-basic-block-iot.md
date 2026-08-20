@@ -4,7 +4,7 @@
 
 **Goal:** Port the BRIDGE instruction-integrity + backward-CFI mechanism to basic-block granularity on a Cortex-M3 bare-metal target (QEMU `lm3s6965evb`), instrumented by an LLVM pass and using Speck64/128 in place of PRESENT, with a 32-bit tag.
 
-**Architecture:** Offline generator (Python, stdlib + llvm-objdump/readelf) computes a per-basic-block ledger (`tag = XORfold_32(Speck(counter+off) ⊕ FNV1a64(content))`) from the linked ELF; an LLVM new-PM module pass inserts `__bb_verify`/`__bb_verify_ret`/`__cfi_call` hooks; a freestanding C runtime (semihosting I/O) loads `parameter.txt`+`Ledger.txt`, recomputes tags from live SRAM `.text`, and runs a shadow return stack. Original two files (`Ledger_cfi.py`, `Ledger_generate.py`) stay untouched; all new work lives under `iot/`.
+**Architecture:** Offline generator (Python, stdlib + llvm-objdump/readelf) computes a per-basic-block ledger (`tag = XORfold_32(Speck(counter+off) ⊕ FNV1a64(content))`) from the linked ELF; an LLVM new-PM module pass inserts `__bb_verify`/`__bb_verify_ret`/`__cfi_call` hooks; a freestanding C runtime (semihosting I/O) loads `parameter.txt`+`Ledger.txt`, recomputes tags from live SRAM `.text`, and runs a shadow return stack. Original two files (`Ledger_cfi.py`, `Ledger_generate.py`) stay untouched; all new work lives under `runtime/`.
 
 **Tech Stack:** clang/LLVM 18.1.3 (`--target=armv7m-none-eabi -mcpu=cortex-m3`, `-fuse-ld=lld`, freestanding `-nostdlib`), cmake+ninja for the pass plugin (host x86-64 `.so` loaded via `clang -fpass-plugin=`), qemu-system-arm 8.2.2, Python 3.12.
 
@@ -26,7 +26,7 @@
 ```
 BRIDGE/
   Ledger_cfi.py  Ledger_generate.py        # original, untouched
-  iot/
+  runtime/
     pass/      CMakeLists.txt  BridgePass.cpp        # LLVM new-PM plugin (host)
     runtime/   speck.[ch] ledger.[ch] semihost.[ch] fault.[ch]  # Cortex-M C runtime
     app/       main.c  startup.s  link.ld            # sample app + vectors + linker
@@ -40,9 +40,9 @@ BRIDGE/
 ### Task 1: Speck64/128 cipher + host cross-check (correctness foundation)
 
 **Files:**
-- Create: `iot/runtime/speck.h`, `iot/runtime/speck.c`
-- Create: `iot/gen/speck_ref.py`
-- Create: `iot/test/speck_hosttest.c`, `iot/test/check_speck.sh`
+- Create: `runtime/lib/speck.h`, `runtime/lib/speck.c`
+- Create: `runtime/gen/speck_ref.py`
+- Create: `runtime/test/speck_hosttest.c`, `runtime/test/check_speck.sh`
 
 **Interfaces:**
 - Produces (C): `typedef struct { uint32_t rk[27]; } speck_ctx_t; void speck_init(speck_ctx_t *ctx, const uint32_t key[4]); uint64_t speck_encrypt(const speck_ctx_t *ctx, uint64_t plain);`
@@ -53,10 +53,10 @@ BRIDGE/
 ```bash
 cd /home/whl/BRIDGE
 git init && git add -A && git commit -m "chore: initial BRIDGE snapshot (original mechanism)"
-mkdir -p iot/pass iot/runtime iot/app iot/gen iot/test
+mkdir -p runtime/pass runtime/lib runtime/app runtime/gen runtime/test
 ```
 
-- [ ] **Step 2: write `iot/runtime/speck.h`**
+- [ ] **Step 2: write `runtime/lib/speck.h`**
 
 ```c
 #ifndef BRIDGE_SPECK_H
@@ -69,7 +69,7 @@ uint64_t speck_encrypt(const speck_ctx_t *ctx, uint64_t plain);
 #endif
 ```
 
-- [ ] **Step 3: write `iot/runtime/speck.c`** (identical algorithm to the Python ref)
+- [ ] **Step 3: write `runtime/lib/speck.c`** (identical algorithm to the Python ref)
 
 ```c
 #include "speck.h"
@@ -99,7 +99,7 @@ uint64_t speck_encrypt(const speck_ctx_t *ctx, uint64_t plain) {
 }
 ```
 
-- [ ] **Step 4: write `iot/gen/speck_ref.py`** (identical algorithm to the C)
+- [ ] **Step 4: write `runtime/gen/speck_ref.py`** (identical algorithm to the C)
 
 ```python
 """Reference Speck64/128 — MUST be byte-identical to runtime/speck.c."""
@@ -147,7 +147,7 @@ if __name__ == "__main__":
         print("%08x%08x%08x%08x %016x %016x" % (key[0], key[1], key[2], key[3], counter, speck_enc(rk, plain)))
 ```
 
-- [ ] **Step 5: write `iot/test/speck_hosttest.c`** (host build; same TRIPLES)
+- [ ] **Step 5: write `runtime/test/speck_hosttest.c`** (host build; same TRIPLES)
 
 ```c
 #include <stdio.h>
@@ -176,15 +176,15 @@ int main(void) {
 }
 ```
 
-- [ ] **Step 6: write `iot/test/check_speck.sh`** (build host test, run, diff vs Python)
+- [ ] **Step 6: write `runtime/test/check_speck.sh`** (build host test, run, diff vs Python)
 
 ```bash
 #!/bin/bash
 set -e
 cd "$(dirname "$0")/.."
-clang -O2 -I iot/runtime iot/test/speck_hosttest.c iot/runtime/speck.c -o build/speck_hosttest
+clang -O2 -I runtime/lib runtime/test/speck_hosttest.c runtime/lib/speck.c -o build/speck_hosttest
 ./build/speck_hosttest > build/speck_c.txt
-python3 iot/gen/speck_ref.py > build/speck_py.txt
+python3 runtime/gen/speck_ref.py > build/speck_py.txt
 if diff -u build/speck_c.txt build/speck_py.txt; then
   echo "SPECK CROSS-CHECK OK"; exit 0
 else
@@ -195,14 +195,14 @@ fi
 - [ ] **Step 7: run the cross-check — must pass**
 
 ```bash
-cd /home/whl/BRIDGE && mkdir -p build && bash iot/test/check_speck.sh
+cd /home/whl/BRIDGE && mkdir -p build && bash runtime/test/check_speck.sh
 ```
 Expected: `SPECK CROSS-CHECK OK`. (C and Python outputs byte-identical.)
 
 - [ ] **Step 8: commit**
 
 ```bash
-git add iot/runtime/speck.h iot/runtime/speck.c iot/gen/speck_ref.py iot/test/
+git add runtime/lib/speck.h runtime/lib/speck.c runtime/gen/speck_ref.py runtime/test/
 git commit -m "feat(speck): Speck64/128 cipher + host/Python cross-check"
 ```
 
@@ -211,14 +211,14 @@ git commit -m "feat(speck): Speck64/128 cipher + host/Python cross-check"
 ### Task 2: Bare-metal harness — semihosting + startup + linker ("hello" on QEMU)
 
 **Files:**
-- Create: `iot/runtime/semihost.h`, `iot/runtime/semihost.c`
-- Create: `iot/app/startup.s`, `iot/app/link.ld`, `iot/app/hello.c` (throwaway proof)
+- Create: `runtime/lib/semihost.h`, `runtime/lib/semihost.c`
+- Create: `runtime/app/startup.s`, `runtime/app/link.ld`, `runtime/app/hello.c` (throwaway proof)
 
 **Interfaces:**
 - Produces (C): `void sh_write0(const char *s); int sh_open(const char *path,int mode); int sh_read(int fd,void *buf,unsigned n); void sh_exit(int code) __attribute__((noreturn));`
 - Produces (linker): symbols `__text_start__`, `_estack`, `_sbss`, `_ebss`; sections `.isr_vector` @0x0, `.text`/`.text.cfi`/`.data`/`.bss` @0x20000000.
 
-- [ ] **Step 1: write `iot/runtime/semihost.h`**
+- [ ] **Step 1: write `runtime/lib/semihost.h`**
 
 ```c
 #ifndef BRIDGE_SEMIHOST_H
@@ -230,7 +230,7 @@ void sh_exit(int code) __attribute__((noreturn));
 #endif
 ```
 
-- [ ] **Step 2: write `iot/runtime/semihost.c`** (place in `.text.cfi`)
+- [ ] **Step 2: write `runtime/lib/semihost.c`** (place in `.text.cfi`)
 
 ```c
 #include "semihost.h"
@@ -273,7 +273,7 @@ void sh_exit(int code){
 }
 ```
 
-- [ ] **Step 3: write `iot/app/startup.s`** (vector table + Reset_Handler)
+- [ ] **Step 3: write `runtime/app/startup.s`** (vector table + Reset_Handler)
 
 ```asm
 .syntax unified
@@ -321,7 +321,7 @@ PendSV_Handler:  b PendSV_Handler
 SysTick_Handler: b SysTick_Handler
 ```
 
-- [ ] **Step 4: write `iot/app/link.ld`**
+- [ ] **Step 4: write `runtime/app/link.ld`**
 
 ```ld
 ENTRY(Reset_Handler)
@@ -348,7 +348,7 @@ SECTIONS {
 }
 ```
 
-- [ ] **Step 5: write throwaway `iot/app/hello.c`**
+- [ ] **Step 5: write throwaway `runtime/app/hello.c`**
 
 ```c
 #include "../runtime/semihost.h"
@@ -363,8 +363,8 @@ int main(void){
 ```bash
 cd /home/whl/BRIDGE
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -nostdlib -fuse-ld=lld -T iot/app/link.ld \
-  iot/app/startup.s iot/app/hello.c iot/runtime/semihost.c -o build/hello.elf
+  -nostdlib -fuse-ld=lld -T runtime/app/link.ld \
+  runtime/app/startup.s runtime/app/hello.c runtime/lib/semihost.c -o build/hello.elf
 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native \
   -kernel build/hello.elf
 ```
@@ -373,7 +373,7 @@ Expected: prints `hello from cortex-m` then exits (QEMU returns). If it hangs, p
 - [ ] **Step 7: commit**
 
 ```bash
-git add iot/runtime/semihost.* iot/app/startup.s iot/app/link.ld iot/app/hello.c
+git add runtime/lib/semihost.* runtime/app/startup.s runtime/app/link.ld runtime/app/hello.c
 git commit -m "feat(harness): bare-metal semihosting + startup + linker (hello on QEMU)"
 ```
 
@@ -382,14 +382,14 @@ git commit -m "feat(harness): bare-metal semihosting + startup + linker (hello o
 ### Task 3: Ledger runtime — FNV1a, table, verify/cfi hooks, shadow stack, loader, fault
 
 **Files:**
-- Create: `iot/runtime/ledger.h`, `iot/runtime/ledger.c`, `iot/runtime/fault.c`
+- Create: `runtime/lib/ledger.h`, `runtime/lib/ledger.c`, `runtime/lib/fault.c`
 
 **Interfaces:**
 - Consumes: `speck_*`, `sh_*`, linker symbol `__text_start__`.
 - Produces: `void bridge_init(void);` (called from `Reset_Handler` before `main`); `void __bb_verify(uint32_t id); void __bb_verify_ret(uint32_t id); void __cfi_call(uint32_t cont_id); void cfi_fault(uint32_t id, uint32_t got, uint32_t exp);`
 - Ledger text format (file `Ledger.txt`): entries `tag (off, clen)` joined by `%`; `tag` = 8 hex digits; `off`,`clen` decimal. `parameter.txt`: `Counter: <dec>\nKey: <32 hex>\n`.
 
-- [ ] **Step 1: write `iot/runtime/ledger.h`**
+- [ ] **Step 1: write `runtime/lib/ledger.h`**
 
 ```c
 #ifndef BRIDGE_LEDGER_H
@@ -406,7 +406,7 @@ void cfi_fault(uint32_t id, uint32_t got, uint32_t exp);
 #endif
 ```
 
-- [ ] **Step 2: write `iot/runtime/fault.c`**
+- [ ] **Step 2: write `runtime/lib/fault.c`**
 
 ```c
 #include "semihost.h"
@@ -433,7 +433,7 @@ void cfi_fault(uint32_t id, uint32_t got, uint32_t exp){
 }
 ```
 
-- [ ] **Step 3: write `iot/runtime/ledger.c`**
+- [ ] **Step 3: write `runtime/lib/ledger.c`**
 
 ```c
 #include "ledger.h"
@@ -570,23 +570,23 @@ void bridge_init(void){
 ```bash
 cd /home/whl/BRIDGE
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -c iot/runtime/semihost.c iot/runtime/speck.c iot/runtime/ledger.c iot/runtime/fault.c \
+  -c runtime/lib/semihost.c runtime/lib/speck.c runtime/lib/ledger.c runtime/lib/fault.c \
   -o /dev/null 2>&1 || true   # adjust: compile each to .o
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -c iot/runtime/semihost.c -o build/semihost.o
+  -c runtime/lib/semihost.c -o build/semihost.o
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -c iot/runtime/speck.c -o build/speck.o
+  -c runtime/lib/speck.c -o build/speck.o
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -c iot/runtime/ledger.c -o build/ledger.o
+  -c runtime/lib/ledger.c -o build/ledger.o
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -c iot/runtime/fault.c -o build/fault.o
+  -c runtime/lib/fault.c -o build/fault.o
 ```
 Expected: 4 `.o` files produced, no errors.
 
 - [ ] **Step 5: commit**
 
 ```bash
-git add iot/runtime/ledger.* iot/runtime/fault.c
+git add runtime/lib/ledger.* runtime/lib/fault.c
 git commit -m "feat(runtime): ledger verify/cfi hooks, shadow stack, loader, fault"
 ```
 
@@ -595,14 +595,14 @@ git commit -m "feat(runtime): ledger verify/cfi hooks, shadow stack, loader, fau
 ### Task 4: LLVM new-PM instrumentation pass
 
 **Files:**
-- Create: `iot/pass/CMakeLists.txt`, `iot/pass/BridgePass.cpp`
+- Create: `runtime/pass/CMakeLists.txt`, `runtime/pass/BridgePass.cpp`
 
 **Interfaces:**
 - Consumes (from runtime): `void __bb_verify(uint32_t); void __bb_verify_ret(uint32_t); void __cfi_call(uint32_t);`
 - Produces: `build/pass/BridgePass.so` — loaded via `clang -fpass-plugin=build/pass/BridgePass.so`.
 - Contract: in each non-skipped function, at each basic-block entry insert `__bb_verify(id)`; around each (non-tail, non-intrinsic, returning) `call`, insert `__cfi_call(cont_id)` before and `__bb_verify_ret(cont_id)` after. `id`/`cont_id` are dense, module-globally unique, assigned in function-then-block order.
 
-- [ ] **Step 1: write `iot/pass/CMakeLists.txt`**
+- [ ] **Step 1: write `runtime/pass/CMakeLists.txt`**
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
@@ -617,7 +617,7 @@ target_compile_definitions(BridgePass PRIVATE ${LLVM_DEFINITIONS})
 target_link_options(BridgePass PRIVATE "-Wl,--undefined=llvmGetPassPluginInfo")
 ```
 
-- [ ] **Step 2: write `iot/pass/BridgePass.cpp`**
+- [ ] **Step 2: write `runtime/pass/BridgePass.cpp`**
 
 ```cpp
 #include "llvm/Passes/PassPlugin.h"
@@ -705,21 +705,21 @@ llvmGetPassPluginInfo() {
 
 ```bash
 cd /home/whl/BRIDGE
-cmake -S iot/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S runtime/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/pass
 ```
 Expected: `build/pass/BridgePass.so` exists, no errors.
 
 - [ ] **Step 4: smoke-test the pass on a tiny program**
 
-Write `iot/test/tiny.c`:
+Write `runtime/test/tiny.c`:
 ```c
 int square(int x){ return x*x; }
 int main(void){ return square(3); }
 ```
 ```bash
 clang -O2 --target=armv7m-none-eabi -mcpu=cortex-m3 -fpass-plugin=build/pass/BridgePass.so \
-  -ffreestanding -nostdlib -c iot/test/tiny.c -o build/tiny.o
+  -ffreestanding -nostdlib -c runtime/test/tiny.c -o build/tiny.o
 llvm-objdump -d build/tiny.o | grep -E 'bl .*(__bb_verify|__cfi_call|__bb_verify_ret)'
 ```
 Expected: at least one `bl __bb_verify` and (because `main` calls `square`) one `bl __cfi_call` and one `bl __bb_verify_ret`. If empty, the EP did not fire — fall back to `registerOptimizerLastEPCallback` (see Step 5 note) and rebuild.
@@ -744,7 +744,7 @@ and rebuild, then rebuild `tiny.o` and re-grep. (Start-of-pipeline runs before o
 - [ ] **Step 6: commit**
 
 ```bash
-git add iot/pass/ iot/test/tiny.c
+git add runtime/pass/ runtime/test/tiny.c
 git commit -m "feat(pass): LLVM new-PM BridgePass (block-entry + after-call CFI hooks)"
 ```
 
@@ -753,13 +753,13 @@ git commit -m "feat(pass): LLVM new-PM BridgePass (block-entry + after-call CFI 
 ### Task 5: Block-granular ledger generator
 
 **Files:**
-- Create: `iot/gen/gen_ledger.py`
+- Create: `runtime/gen/gen_ledger.py`
 
 **Interfaces:**
 - Consumes: `speck_ref.speck_ks/speck_enc`; `llvm-objdump -d`, `llvm-readelf -S`; the linked ELF with `__bb_verify`/`__bb_verify_ret` calls.
 - Produces: `Ledger.txt` (entries `tag (off, clen)` joined by `%`) and `parameter.txt` (`Counter:` + 32-hex `Key:`) next to the ELF.
 
-- [ ] **Step 1: write `iot/gen/gen_ledger.py`**
+- [ ] **Step 1: write `runtime/gen/gen_ledger.py`**
 
 ```python
 #!/usr/bin/env python3
@@ -865,7 +865,7 @@ if __name__=="__main__": main()
 
 Build a tiny linked ELF with the pass + a stub runtime (empty `__bb_verify` etc. returning immediately) so the linker resolves symbols:
 ```c
-/* iot/test/stubs.c */
+/* runtime/test/stubs.c */
 void __bb_verify(unsigned i){}
 void __bb_verify_ret(unsigned i){}
 void __cfi_call(unsigned i){}
@@ -873,10 +873,10 @@ void __cfi_call(unsigned i){}
 ```bash
 cd /home/whl/BRIDGE
 clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti \
-  -nostdlib -fuse-ld=lld -T iot/app/link.ld \
+  -nostdlib -fuse-ld=lld -T runtime/app/link.ld \
   -fpass-plugin=build/pass/BridgePass.so \
-  iot/app/startup.s iot/test/tiny.c iot/test/stubs.c -o build/tiny.elf
-python3 iot/gen/gen_ledger.py build/tiny.elf --bit 32
+  runtime/app/startup.s runtime/test/tiny.c runtime/test/stubs.c -o build/tiny.elf
+python3 runtime/gen/gen_ledger.py build/tiny.elf --bit 32
 head -c 120 Ledger.txt; echo; cat parameter.txt
 ```
 Expected: `ledger: N blocks ...` with N≥2; `Ledger.txt` and `parameter.txt` written.
@@ -888,7 +888,7 @@ Recompute the first block's tag in Python independently and compare to `Ledger.t
 - [ ] **Step 4: commit**
 
 ```bash
-git add iot/gen/gen_ledger.py iot/test/stubs.c
+git add runtime/gen/gen_ledger.py runtime/test/stubs.c
 git commit -m "feat(gen): block-granular ledger generator (Speck + FNV1a)"
 ```
 
@@ -897,14 +897,14 @@ git commit -m "feat(gen): block-granular ledger generator (Speck + FNV1a)"
 ### Task 6: Sample IoT app + end-to-end clean run
 
 **Files:**
-- Create: `iot/app/main.c`
-- Create: `iot/build.sh`
+- Create: `runtime/app/main.c`
+- Create: `runtime/scripts/build.sh`
 
 **Interfaces:**
 - Consumes: pass plugin, runtime objects, generator, linker/startup.
 - Produces: `build/app.elf` + `Ledger.txt` + `parameter.txt`; clean run prints `OK off=X tag=…` per block and `CFI RET ok` per return, exits 0.
 
-- [ ] **Step 1: write `iot/app/main.c`**
+- [ ] **Step 1: write `runtime/app/main.c`**
 
 ```c
 #include "../runtime/semihost.h"
@@ -934,7 +934,7 @@ int main(void){
 }
 ```
 
-- [ ] **Step 2: write `iot/build.sh`**
+- [ ] **Step 2: write `runtime/scripts/build.sh`**
 
 ```bash
 #!/bin/bash
@@ -942,27 +942,27 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p build build/pass
 # 1. pass plugin (host)
-cmake -S iot/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake -S runtime/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build build/pass >/dev/null
 # 2. runtime objects (Cortex-M)
 RT_CFLAGS="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti"
 for f in semihost speck ledger fault; do
-  clang $RT_CFLAGS -c iot/runtime/$f.c -o build/$f.o
+  clang $RT_CFLAGS -c runtime/lib/$f.c -o build/$f.o
 done
 # 3. app + link, WITH the pass
-clang $RT_CFLAGS -nostdlib -fuse-ld=lld -T iot/app/link.ld \
+clang $RT_CFLAGS -nostdlib -fuse-ld=lld -T runtime/app/link.ld \
   -fpass-plugin=build/pass/BridgePass.so \
-  iot/app/startup.s iot/app/main.c build/semihost.o build/speck.o build/ledger.o build/fault.o \
+  runtime/app/startup.s runtime/app/main.c build/semihost.o build/speck.o build/ledger.o build/fault.o \
   -o build/app.elf
 # 4. ledger + parameter
-python3 iot/gen/gen_ledger.py build/app.elf --bit 32
+python3 runtime/gen/gen_ledger.py build/app.elf --bit 32
 echo "built build/app.elf + Ledger.txt + parameter.txt"
 ```
 
 - [ ] **Step 3: build everything**
 
 ```bash
-cd /home/whl/BRIDGE && bash iot/build.sh
+cd /home/whl/BRIDGE && bash runtime/scripts/build.sh
 ```
 Expected: `built build/app.elf + Ledger.txt + parameter.txt`, no errors.
 
@@ -978,7 +978,7 @@ Expected output includes `BRIDGE ledger loaded`, `BRIDGE demo start`, dots, `ok`
 - [ ] **Step 5: commit**
 
 ```bash
-git add iot/app/main.c iot/build.sh
+git add runtime/app/main.c runtime/scripts/build.sh
 git commit -m "feat(app): sample IoT app + end-to-end clean run under QEMU"
 ```
 
@@ -987,13 +987,13 @@ git commit -m "feat(app): sample IoT app + end-to-end clean run under QEMU"
 ### Task 7: Code-tamper attack demo + run scripts
 
 **Files:**
-- Modify: `iot/app/main.c` (add `#ifdef ATTACK` tamper snippet)
-- Create: `iot/run.sh`
+- Modify: `runtime/app/main.c` (add `#ifdef ATTACK` tamper snippet)
+- Create: `runtime/scripts/run.sh`
 
 **Interfaces:**
-- Produces: `bash iot/run.sh clean` (exits 0) and `bash iot/run.sh attack` (prints `BRIDGE FAULT`, exits 1).
+- Produces: `bash runtime/scripts/run.sh clean` (exits 0) and `bash runtime/scripts/run.sh attack` (prints `BRIDGE FAULT`, exits 1).
 
-- [ ] **Step 1: add the tamper variant to `iot/app/main.c`**
+- [ ] **Step 1: add the tamper variant to `runtime/app/main.c`**
 
 Insert before the `return 0;` of `main`:
 ```c
@@ -1010,21 +1010,21 @@ Insert before the `return 0;` of `main`:
 ```
 (The exact offset is coarsened here; the point is any flip in an instrumented block triggers a tag mismatch. If the flipped byte lands in startup/headers before the first `__bb_verify`, nudge the offset in Step 3 until a `BRIDGE FAULT` is observed.)
 
-- [ ] **Step 2: write `iot/run.sh`**
+- [ ] **Step 2: write `runtime/scripts/run.sh`**
 
 ```bash
 #!/bin/bash
-# usage: bash iot/run.sh [clean|attack]
+# usage: bash runtime/scripts/run.sh [clean|attack]
 set -e
 cd "$(dirname "$0")/.."
 MODE="${1:-clean}"
 RT_CFLAGS="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti"
 if [ "$MODE" = "attack" ]; then RT_CFLAGS="$RT_CFLAGS -DATTACK"; fi
-for f in semihost speck ledger fault; do clang $RT_CFLAGS -c iot/runtime/$f.c -o build/$f.o; done
-clang $RT_CFLAGS -nostdlib -fuse-ld=lld -T iot/app/link.ld \
+for f in semihost speck ledger fault; do clang $RT_CFLAGS -c runtime/lib/$f.c -o build/$f.o; done
+clang $RT_CFLAGS -nostdlib -fuse-ld=lld -T runtime/app/link.ld \
   -fpass-plugin=build/pass/BridgePass.so \
-  iot/app/startup.s iot/app/main.c build/*.o -o build/app.elf
-python3 iot/gen/gen_ledger.py build/app.elf --bit 32
+  runtime/app/startup.s runtime/app/main.c build/*.o -o build/app.elf
+python3 runtime/gen/gen_ledger.py build/app.elf --bit 32
 echo "=== running $MODE ==="
 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native \
   -kernel build/app.elf; echo "qemu exit: $?"
@@ -1034,15 +1034,15 @@ qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=n
 
 ```bash
 cd /home/whl/BRIDGE
-bash iot/run.sh clean    # expect: OK/ok, exit 0
-bash iot/run.sh attack   # expect: BRIDGE FAULT id=.., exit 1
+bash runtime/scripts/run.sh clean    # expect: OK/ok, exit 0
+bash runtime/scripts/run.sh attack   # expect: BRIDGE FAULT id=.., exit 1
 ```
 If the attack run does NOT fault, increase the corrupted offset (e.g. `p[4]`, `p[8]`, …) until it hits an instrumented block; commit the working offset.
 
 - [ ] **Step 4: commit**
 
 ```bash
-git add iot/app/main.c iot/run.sh
+git add runtime/app/main.c runtime/scripts/run.sh
 git commit -m "feat(demo): code-tamper attack variant + run scripts (clean=exit0, tamper=FAULT)"
 ```
 
@@ -1051,26 +1051,26 @@ git commit -m "feat(demo): code-tamper attack variant + run scripts (clean=exit0
 ### Task 8: README + final verification
 
 **Files:**
-- Create: `iot/README.md`
+- Create: `runtime/README.md`
 
-- [ ] **Step 1: write `iot/README.md`** documenting: design summary (link to spec), apt deps, `bash iot/build.sh`, `bash iot/run.sh clean|attack`, expected outputs, file map, threat model pointer.
+- [ ] **Step 1: write `runtime/README.md`** documenting: design summary (link to spec), apt deps, `bash runtime/scripts/build.sh`, `bash runtime/scripts/run.sh clean|attack`, expected outputs, file map, threat model pointer.
 
 - [ ] **Step 2: full clean rebuild + both runs from scratch**
 
 ```bash
 cd /home/whl/BRIDGE
 rm -rf build
-bash iot/test/check_speck.sh       # Speck cross-check OK
-bash iot/build.sh                  # builds app.elf + ledger
-bash iot/run.sh clean              # exit 0
-bash iot/run.sh attack            # BRIDGE FAULT, exit 1
+bash runtime/test/check_speck.sh       # Speck cross-check OK
+bash runtime/scripts/build.sh                  # builds app.elf + ledger
+bash runtime/scripts/run.sh clean              # exit 0
+bash runtime/scripts/run.sh attack            # BRIDGE FAULT, exit 1
 ```
 Expected: all four succeed with the documented outputs.
 
 - [ ] **Step 3: commit + final**
 
 ```bash
-git add iot/README.md
+git add runtime/README.md
 git commit -m "docs: iot README + verified end-to-end"
 git log --oneline
 ```

@@ -6,10 +6,10 @@
 # per-verify instruction cost from static_cost.py.
 set -e
 cd "$(dirname "$0")/../.."   # -> BRIDGE/
-RT="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -I iot/runtime -I performance/benchmarks"
+RT="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -I runtime/lib -I performance/benchmarks"
 N=${N:-3}
 PASS=build/pass/BridgePass.so
-cmake -S iot/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake -S runtime/pass -B build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build build/pass >/dev/null
 QEMU="qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel"
 
@@ -18,9 +18,9 @@ txt(){ local h=$(llvm-readelf -S -W "$1" | awk '/\.text[[:space:]]+PROGBITS/{pri
 printf "%-12s %8s %8s %9s %10s %10s %s\n" bench base_ms inst_ms slowdown base_text inst_text crc
 for b in block_heavy call_heavy crc32 matmul filter; do
   src=performance/benchmarks/$b.c
-  clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld iot/app/startup.s $src performance/benchmarks/stub.c iot/runtime/semihost.c -o build/${b}_base.elf 2>/dev/null
-  clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld -fpass-plugin=$PASS iot/app/startup.s $src iot/runtime/semihost.c iot/runtime/hsiphash.c iot/runtime/ledger.c iot/runtime/fault.c -o build/${b}_inst.elf 2>/dev/null
-  python3 iot/gen/gen_ledger.py build/${b}_inst.elf --bit 32 >/dev/null
+  clang $RT -nostdlib -fuse-ld=lld -T runtime/app/link.ld runtime/app/startup.s $src performance/benchmarks/stub.c runtime/lib/semihost.c -o build/${b}_base.elf 2>/dev/null
+  clang $RT -nostdlib -fuse-ld=lld -T runtime/app/link.ld -fpass-plugin=$PASS runtime/app/startup.s $src runtime/lib/semihost.c runtime/lib/hsiphash.c runtime/lib/ledger.c runtime/lib/fault.c runtime/lib/shadow_restore.s -o build/${b}_inst.elf 2>/dev/null
+  python3 runtime/gen/gen_ledger.py build/${b}_inst.elf --bit 32 >/dev/null
 
   best_b=9999999; best_i=9999999
   for r in $(seq $N); do

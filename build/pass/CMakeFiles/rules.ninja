@@ -42,7 +42,7 @@ rule CUSTOM_COMMAND
 # Rule for re-running cmake.
 
 rule RERUN_CMAKE
-  command = /usr/bin/cmake --regenerate-during-build -S/home/whl/BRIDGE/iot/pass -B/home/whl/BRIDGE/build/pass
+  command = /usr/bin/cmake --regenerate-during-build -S/home/whl/BRIDGE/runtime/pass -B/home/whl/BRIDGE/build/pass
   description = Re-running CMake...
   generator = 1
 

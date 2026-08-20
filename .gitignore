@@ -2,3 +2,5 @@
 build/
 Ledger.txt
 parameter.txt
+performance/embench/embench-iot/
+delivery/var/

@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Task 1: gen_ledger.py --key / --out.  Run: python3 delivery/test/test_gen_ledger_key.py"""
+import subprocess, sys, os, struct
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+def run_gen(elffile, key=None, out=None):
+    cmd = [sys.executable, os.path.join(ROOT, "iot", "gen", "gen_ledger.py"), elffile]
+    if key: cmd += ["--key", key]
+    if out: cmd += ["--out", out]
+    return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+def test_same_key_deterministic(tmp_path):
+    elf = os.path.join(ROOT, "build", "app.elf")
+    k = "00112233445566778899aabbccddeeff"
+    o1 = os.path.join(tmp_path, "l1.bin"); o2 = os.path.join(tmp_path, "l2.bin")
+    run_gen(elf, key=k, out=o1)
+    run_gen(elf, key=k, out=o2)
+    assert open(o1, "rb").read() == open(o2, "rb").read()
+
+def test_key_field_in_image(tmp_path):
+    elf = os.path.join(ROOT, "build", "app.elf")
+    k = bytes.fromhex("00112233445566778899aabbccddeeff")
+    out = os.path.join(tmp_path, "l.bin")
+    run_gen(elf, key="00112233445566778899aabbccddeeff", out=out)
+    img = open(out, "rb").read()
+    assert img[0:4] == struct.pack("<I", 0x42524944)   # magic
+    assert img[8:24] == k                               # key field
+
+def test_diff_key_diff_image(tmp_path):
+    elf = os.path.join(ROOT, "build", "app.elf")
+    o1 = os.path.join(tmp_path, "a.bin"); o2 = os.path.join(tmp_path, "b.bin")
+    run_gen(elf, key="00112233445566778899aabbccddeeff", out=o1)
+    run_gen(elf, key="ffeeddccbbaa99887766554433221100", out=o2)
+    assert open(o1, "rb").read() != open(o2, "rb").read()
+
+if __name__ == "__main__":
+    import tempfile
+    tmp_path = tempfile.mkdtemp(prefix="bridge_t1_")
+    try:
+        # 前置：确保 build/app.elf 存在
+        elf = os.path.join(ROOT, "build", "app.elf")
+        assert os.path.exists(elf), "build/app.elf missing -- run bash runtime/scripts/build.sh first"
+        tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+        for t in tests:
+            t(tmp_path)
+            print("ok %s" % t.__name__)
+        print("ALL PASS")
+    finally:
+        import shutil
+        shutil.rmtree(tmp_path, ignore_errors=True)

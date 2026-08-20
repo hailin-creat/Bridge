@@ -60,7 +60,7 @@ The repository ships two Python files implementing an instruction-level runtime 
 ```
 BRIDGE/
   Ledger_cfi.py  Ledger_generate.py          # original, untouched
-  iot/
+  runtime/
     pass/      CMakeLists.txt  BridgePass.cpp   # LLVM new-PM plugin (host x86-64 .so)
     runtime/   speck.[ch] ledger.[ch] semihost.[ch] fault.[ch]  # Cortex-M C runtime
     app/       main.c  startup.s  link.ld     # sample IoT app + vector table + linker script
@@ -167,17 +167,17 @@ Build variant compiled with `-DATTACK`: before a chosen block runs, a deliberate
 ## 11. Build, run, and correctness pipeline
 
 ```
-pass:    cmake -S iot/pass -B build/pass -G Ninja && cmake --build build/pass   # -> BridgePass.so (host)
-runtime: clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -c iot/runtime/*.c
+pass:    cmake -S runtime/pass -B build/pass -G Ninja && cmake --build build/pass   # -> BridgePass.so (host)
+runtime: clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -c runtime/lib/*.c
 app+link: clang --target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -nostdlib \
-          -fpass-plugin=build/pass/BridgePass.so -fuse-ld=lld -T iot/app/link.ld \
-          iot/app/startup.s iot/app/main.c iot/runtime/*.o -o app.elf
-ledger:  python3 iot/gen/gen_ledger.py app.elf --bit 32         # patches .ledger section in app.elf (embedded)
+          -fpass-plugin=build/pass/BridgePass.so -fuse-ld=lld -T runtime/app/link.ld \
+          runtime/app/startup.s runtime/app/main.c runtime/lib/*.o -o app.elf
+ledger:  python3 runtime/gen/gen_ledger.py app.elf --bit 32         # patches .ledger section in app.elf (embedded)
 run:     qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel app.elf
 ```
 
 ### Correctness gate (critical — must pass before any QEMU run)
-Host build `iot/test/speck_hosttest.c`: feeds identical `(key, counter, offset)` triples to the C `Speck` (compiled for host x86-64) and to the Python reference in `gen_ledger.py`, asserts byte-identical 64-bit outputs; additionally validates both against the published Speck64/128 test vectors. **A tag mismatch at runtime would otherwise fail silently; this test removes that entire class of failures.**
+Host build `runtime/test/speck_hosttest.c`: feeds identical `(key, counter, offset)` triples to the C `Speck` (compiled for host x86-64) and to the Python reference in `gen_ledger.py`, asserts byte-identical 64-bit outputs; additionally validates both against the published Speck64/128 test vectors. **A tag mismatch at runtime would otherwise fail silently; this test removes that entire class of failures.**
 
 ### End-to-end verification
 - Clean run prints `OK`/`CFI RET ok` and exits 0.

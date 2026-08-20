@@ -1,4 +1,4 @@
-# Install script for directory: /home/whl/BRIDGE/iot/pass
+# Install script for directory: /home/whl/BRIDGE/runtime/pass
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)

@@ -66,20 +66,20 @@ dominated by the PRF, so the hsiphash speedup shows directly.
 ## Run
 
 ```bash
-bash iot/build.sh                              # build the demo app.elf + ledger
+bash runtime/scripts/build.sh                              # build the demo app.elf + ledger
 python3 performance/measure/static_cost.py build/app.elf   # per-verify instr cost
 bash performance/measure/run_perf.sh           # wall-clock ratio + sizes (self-written benches)
 
 # CoreMark (separately):
 cm=performance/benchmarks/coremark
-RT="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -I iot/runtime -I $cm -I $cm/qemu_port -DITERATIONS=1000"
-clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld iot/app/startup.s \
+RT="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -I runtime/lib -I $cm -I $cm/qemu_port -DITERATIONS=1000"
+clang $RT -nostdlib -fuse-ld=lld -T runtime/app/link.ld runtime/app/startup.s \
   $cm/core_main.c $cm/core_list_join.c $cm/core_matrix.c $cm/core_state.c $cm/core_util.c \
-  $cm/qemu_port/core_portme.c $cm/qemu_port/ee_printf.c iot/runtime/semihost.c performance/benchmarks/stub.c -o build/cm_base.elf
-clang $RT -nostdlib -fuse-ld=lld -T iot/app/link.ld -fpass-plugin=build/pass/BridgePass.so iot/app/startup.s \
+  $cm/qemu_port/core_portme.c $cm/qemu_port/ee_printf.c runtime/lib/semihost.c performance/benchmarks/stub.c -o build/cm_base.elf
+clang $RT -nostdlib -fuse-ld=lld -T runtime/app/link.ld -fpass-plugin=build/pass/BridgePass.so runtime/app/startup.s \
   $cm/core_main.c $cm/core_list_join.c $cm/core_matrix.c $cm/core_state.c $cm/core_util.c \
-  $cm/qemu_port/core_portme.c $cm/qemu_port/ee_printf.c iot/runtime/semihost.c iot/runtime/speck.c iot/runtime/ledger.c iot/runtime/fault.c -o build/cm_inst.elf
-python3 iot/gen/gen_ledger.py build/cm_inst.elf --bit 32
+  $cm/qemu_port/core_portme.c $cm/qemu_port/ee_printf.c runtime/lib/semihost.c runtime/lib/speck.c runtime/lib/ledger.c runtime/lib/fault.c -o build/cm_inst.elf
+python3 runtime/gen/gen_ledger.py build/cm_inst.elf --bit 32
 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/cm_base.elf  # baseline
 qemu-system-arm -M lm3s6965evb -nographic -semihosting-config enable=on,target=native -kernel build/cm_inst.elf  # instrumented
 ```
