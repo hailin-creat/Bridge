@@ -135,6 +135,10 @@ def main():
     blob[led_off:led_off + len(img)] = img
     with open(a.exe, "wb") as f:
         f.write(blob)
+    if a.out:
+        with open(a.out, "wb") as f:
+            f.write(img)
+        print("ledger image written to %s" % a.out)
     print("patched %d blocks into %s .ledger (0x%x bytes @ file 0x%x, hash-O(1), hsiphash-32 full)"
           % (nblocks, a.exe, len(img), led_off))
 

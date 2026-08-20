@@ -48,7 +48,7 @@ from hsiphash_ref import block_tag
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 def run_gen(elffile, key=None, out=None):
-    cmd = [sys.executable, os.path.join(ROOT, "iot", "gen", "gen_ledger.py"), elffile]
+    cmd = [sys.executable, os.path.join(ROOT, "runtime", "gen", "gen_ledger.py"), elffile]
     if key: cmd += ["--key", key]
     if out: cmd += ["--out", out]
     return subprocess.run(cmd, capture_output=True, text=True).stdout
