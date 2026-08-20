@@ -136,7 +136,7 @@ git commit -m "feat(gen_ledger): external PRF key (--key) and image output (--ou
 ### Task 2: Python 密码层 bridge_crypto.py
 
 **Files:**
-- Create: `delivery/python/bridge_crypto.py`
+- Create: `delivery/framework/bridge_crypto.py`
 - Test: `delivery/test/test_bridge_crypto.py`
 
 **Interfaces:**
@@ -209,7 +209,7 @@ def test_seal_roundtrip():
 
 - [ ] **Step 3: 实现**
 
-`delivery/python/bridge_crypto.py`：
+`delivery/framework/bridge_crypto.py`：
 
 ```python
 from cryptography.hazmat.primitives import hashes, serialization
@@ -276,7 +276,7 @@ Expected: PASS ×5。
 - [ ] **Step 5: Commit**
 
 ```bash
-git add delivery/python/bridge_crypto.py delivery/test/test_bridge_crypto.py
+git add delivery/framework/bridge_crypto.py delivery/test/test_bridge_crypto.py
 git commit -m "feat(delivery): python crypto layer (HKDF/X25519/Ed25519/ChaCha20-Poly1305)"
 ```
 
@@ -285,7 +285,7 @@ git commit -m "feat(delivery): python crypto layer (HKDF/X25519/Ed25519/ChaCha20
 ### Task 3: root 多签 RoleManifest（roles.py）
 
 **Files:**
-- Create: `delivery/python/roles.py`
+- Create: `delivery/framework/roles.py`
 - Test: `delivery/test/test_roles.py`
 
 **Interfaces:**
@@ -395,7 +395,7 @@ def verify_manifest(artifact, root_pks, t):
 - [ ] **Step 5: Commit**
 
 ```bash
-git add delivery/python/roles.py delivery/test/test_roles.py
+git add delivery/framework/roles.py delivery/test/test_roles.py
 git commit -m "feat(delivery): t-of-n Ed25519 multisig RoleManifest"
 ```
 
@@ -404,7 +404,7 @@ git commit -m "feat(delivery): t-of-n Ed25519 multisig RoleManifest"
 ### Task 4: Publisher（阶段 1 上游提交）
 
 **Files:**
-- Create: `delivery/python/publisher.py`（CLI）
+- Create: `delivery/framework/publisher.py`（CLI）
 - Test: `delivery/test/test_publisher.py`
 
 **Interfaces:**
@@ -424,7 +424,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 from bridge_crypto import *
 
 def build_submission(elf_path, pid, ver, sk_path, bkp_path, out_path):
-    subprocess.run([sys.executable, "delivery/python/publisher.py", "submit", elf_path,
+    subprocess.run([sys.executable, "delivery/framework/publisher.py", "submit", elf_path,
                     "--pid", pid, "--ver", str(ver), "--sk", sk_path,
                     "--broker-pk", bkp_path, "--out", out_path], check=True, cwd=ROOT)
 
@@ -500,7 +500,7 @@ if __name__ == "__main__":
 - [ ] **Step 5: Commit**
 
 ```bash
-git add delivery/python/publisher.py delivery/test/test_publisher.py
+git add delivery/framework/publisher.py delivery/test/test_publisher.py
 git commit -m "feat(delivery): publisher stage-1 upstream submission"
 ```
 
@@ -509,8 +509,8 @@ git commit -m "feat(delivery): publisher stage-1 upstream submission"
 ### Task 5: Broker（上游验收 + 设备注册表 + 交付构造）
 
 **Files:**
-- Create: `delivery/python/broker.py`（CLI：init / accept / deliver）
-- Create: `delivery/python/registry.py`（JSON 注册表与上游库的读写）
+- Create: `delivery/framework/broker.py`（CLI：init / accept / deliver）
+- Create: `delivery/framework/registry.py`（JSON 注册表与上游库的读写）
 - Test: `delivery/test/test_broker.py`
 
 **Interfaces:**
@@ -534,7 +534,7 @@ git commit -m "feat(delivery): publisher stage-1 upstream submission"
 def test_broker_flow(tmp_path):
     var = tmp_path/"var"; var.mkdir()
     # init
-    subprocess.run([sys.executable, "delivery/python/broker.py", "init", "--var", str(var),
+    subprocess.run([sys.executable, "delivery/framework/broker.py", "init", "--var", str(var),
                     "--n", "3", "--t", "2"], check=True, cwd=ROOT)
     # publisher 侧用 broker init 生成的 publisher 密钥
     # accept 一份上游（构造：publisher.build_submission 直接调用，或跑 publisher CLI）
@@ -673,7 +673,7 @@ def cmd_deliver(a):
 - [ ] **Step 6: Commit**
 
 ```bash
-git add delivery/python/broker.py delivery/python/registry.py delivery/test/test_broker.py delivery/python/publisher.py delivery/test/test_publisher.py
+git add delivery/framework/broker.py delivery/framework/registry.py delivery/test/test_broker.py delivery/framework/publisher.py delivery/test/test_publisher.py
 git commit -m "feat(delivery): broker (init/accept/deliver) + registry + upstream format aad fix"
 ```
 

@@ -1,7 +1,0 @@
-/home/whl/BRIDGE/build/pass/CMakeFiles/intrinsics_gen.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/omp_gen.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/acc_gen.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/RISCVTargetParserTableGen.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/BridgePass.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/edit_cache.dir
-/home/whl/BRIDGE/build/pass/CMakeFiles/rebuild_cache.dir

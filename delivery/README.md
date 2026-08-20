@@ -59,8 +59,8 @@ QEMU 在 `delivery/` 目录下运行。
 
 ```
 delivery/
-  python/    bridge_crypto.py  roles.py  publisher.py  broker.py  registry.py
-  device/    固件（fw_main.c + 密码学 + Monocypher 4.0.2 vendored）
+  framework/ bridge_crypto.py  roles.py  publisher.py  broker.py  registry.py
+  device/    固件（fw_main.c 验收流 + crypto/ 通用密码学 + identity/ PUF-FE）
   payload/   交付负载 P 构建（入口 stub + 固定布局 + 平坦镜像）
   test/      Python 侧单测 + 设备侧 C 宿主 KAT/互操作测试
   scripts/   demo.sh
@@ -75,14 +75,14 @@ python3 delivery/test/test_bridge_crypto.py     # HKDF/X25519/Ed25519/AEAD KAT
 python3 delivery/test/test_roles.py             # 多签 RoleManifest
 python3 delivery/test/test_publisher.py         # 上游提交往返
 python3 delivery/test/test_broker.py            # Broker 全链路（Python 侧设备模拟）
-clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c delivery/device/sha256.c \
-  delivery/device/hmac_sha256.c delivery/device/hkdf.c && /tmp/tc     # SHA-256/HMAC/HKDF KAT
-clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/puf.c \
-  delivery/device/fe.c delivery/device/sha256.c delivery/device/hmac_sha256.c \
-  delivery/device/hkdf.c && /tmp/tf                                    # PUF+FE 噪声容错
+clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c delivery/device/crypto/sha256.c \
+  delivery/device/crypto/hmac_sha256.c delivery/device/crypto/hkdf.c && /tmp/tc     # SHA-256/HMAC/HKDF KAT
+clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/identity/puf.c \
+  delivery/device/identity/fe.c delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c \
+  delivery/device/crypto/hkdf.c && /tmp/tf                                    # PUF+FE 噪声容错
 python3 delivery/device/test/gen_mc_vectors.py && clang -O2 -o /tmp/tm \
-  delivery/device/test/test_mc.c delivery/device/aead_ietf.c delivery/device/ed_rfc8032.c \
-  delivery/device/sha512.c delivery/device/monocypher.c && /tmp/tm     # 跨实现互操作
+  delivery/device/test/test_mc.c delivery/device/crypto/aead_ietf.c delivery/device/crypto/ed_rfc8032.c \
+  delivery/device/crypto/sha512.c delivery/device/crypto/monocypher.c && /tmp/tm     # 跨实现互操作
 ```
 
 ## 负面用例（demo.sh negative）

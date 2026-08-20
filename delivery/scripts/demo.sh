@@ -19,7 +19,7 @@ reset_all(){
   mkdir -p "$V"
   bash payload/build.sh >/dev/null
   bash device/build.sh >/dev/null
-  python3 python/broker.py --var "$V" init --n 3 --t 2 >/dev/null
+  python3 framework/broker.py --var "$V" init --n 3 --t 2 >/dev/null
 }
 
 device_register(){  # 运行注册模式；echo id
@@ -28,7 +28,7 @@ device_register(){  # 运行注册模式；echo id
 }
 
 broker_deliver(){    # $1=id $2=ver；可选测试钩子 $3
-  python3 python/broker.py --var "$V" deliver --pid demo --ver "$2" --id "$1" ${3:+--$3} >/dev/null
+  python3 framework/broker.py --var "$V" deliver --pid demo --ver "$2" --id "$1" ${3:+--$3} >/dev/null
 }
 
 # ---------- 正向链路 ----------
@@ -36,16 +36,16 @@ echo "=== 1. 构建与 Broker 初始化（root n=3, t=2 多签） ==="
 reset_all
 
 echo "=== 2. Publisher 发布（溯源声明 + Ed25519 签名 + 混合加密） ==="
-python3 python/publisher.py submit "$V/app_payload.elf" --pid demo --ver 1 \
+python3 framework/publisher.py submit "$V/app_payload.elf" --pid demo --ver 1 \
   --sk "$V/keys/publisher.sk" --broker-pk "$V/keys/broker_x25519.pk" --out "$V/upstream.bin"
 
 echo "=== 3. Broker 验收上游（身份/签名/摘要/新鲜度） ==="
-python3 python/broker.py --var "$V" accept --submission "$V/upstream.bin"
+python3 framework/broker.py --var "$V" accept --submission "$V/upstream.bin"
 
 echo "=== 4. 设备注册（PUF + 模糊提取器 + X25519，固件内完成） ==="
 ID=$(device_register)
 echo "device id = $ID"
-python3 python/broker.py --var "$V" register --reg-file "$V/reg_$ID.bin"
+python3 framework/broker.py --var "$V" register --reg-file "$V/reg_$ID.bin"
 
 echo "=== 5. Broker 构造交付（K_root → K_rt 账本 / K_enc 负载，承诺式绑定） ==="
 broker_deliver "$ID" 1
@@ -64,21 +64,21 @@ if [ "${1:-}" = "negative" ]; then
   }
 
   echo "=== N1: 篡改负载（哈希后翻字节）→ H(P) 不匹配 ==="
-  python3 python/publisher.py submit "$V/app_payload.elf" --pid demo --ver 2 \
+  python3 framework/publisher.py submit "$V/app_payload.elf" --pid demo --ver 2 \
     --sk "$V/keys/publisher.sk" --broker-pk "$V/keys/broker_x25519.pk" --out "$V/up2.bin" >/dev/null
-  python3 python/broker.py --var "$V" accept --submission "$V/up2.bin" >/dev/null
+  python3 framework/broker.py --var "$V" accept --submission "$V/up2.bin" >/dev/null
   broker_deliver "$ID" 2 wrong-payload
   run_qemu "$V/fw.elf" "$V/accept.log" >/dev/null || true
   expect_reject "tampered payload" "hash-p"
 
   echo "=== N2: 回滚旧版本（先接受 ver=3，再重放 ver=2 的旧交付对象）→ 版本单调 ==="
   # ver=2 上游 N1 已建立；此处幂等提交（陈旧则容忍）
-  python3 python/publisher.py submit "$V/app_payload.elf" --pid demo --ver 2 \
+  python3 framework/publisher.py submit "$V/app_payload.elf" --pid demo --ver 2 \
     --sk "$V/keys/publisher.sk" --broker-pk "$V/keys/broker_x25519.pk" --out "$V/up2.bin" >/dev/null
-  python3 python/broker.py --var "$V" accept --submission "$V/up2.bin" >/dev/null || true
-  python3 python/publisher.py submit "$V/app_payload.elf" --pid demo --ver 3 \
+  python3 framework/broker.py --var "$V" accept --submission "$V/up2.bin" >/dev/null || true
+  python3 framework/publisher.py submit "$V/app_payload.elf" --pid demo --ver 3 \
     --sk "$V/keys/publisher.sk" --broker-pk "$V/keys/broker_x25519.pk" --out "$V/up3.bin" >/dev/null
-  python3 python/broker.py --var "$V" accept --submission "$V/up3.bin" >/dev/null
+  python3 framework/broker.py --var "$V" accept --submission "$V/up3.bin" >/dev/null
   broker_deliver "$ID" 2
   cp "$V/delivery_$ID.bin" "$V/replay_v2.bin"        # 攻击者截获的旧交付对象
   broker_deliver "$ID" 3
@@ -96,7 +96,7 @@ if [ "${1:-}" = "negative" ]; then
   # B 用 B 固件注册
   run_qemu "$V/fw_b.elf" "$V/register_b.log" >/dev/null
   IDB=$(ls "$V"/reg_*.bin | head -1 | sed 's|.*reg_||; s|\.bin||')
-  python3 python/broker.py --var "$V" register --reg-file "$V/reg_$IDB.bin" >/dev/null
+  python3 framework/broker.py --var "$V" register --reg-file "$V/reg_$IDB.bin" >/dev/null
   broker_deliver "$IDB" 3
   cp "$V/delivery_$ID.bin" "$V/delivery_$IDB.bin"   # 把 A 的交付对象塞给 B
   run_qemu "$V/fw_b.elf" "$V/accept.log" >/dev/null || true
@@ -105,7 +105,7 @@ if [ "${1:-}" = "negative" ]; then
   echo "=== N4: RoleManifest 只有 t-1 个有效签名 → 启动拒绝 ==="
   python3 - "$V" <<'EOF'
 import sys, os
-sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "framework"))
 from roles import role_manifest_bytes, sign_manifest
 v = sys.argv[1]
 dpk = open(os.path.join(v, "keys", "delivery.pk"), "rb").read()
@@ -118,7 +118,7 @@ EOF
   # 恢复正确清单
   python3 - "$V" <<'EOF'
 import sys, os
-sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "framework"))
 from roles import role_manifest_bytes, sign_manifest
 v = sys.argv[1]
 dpk = open(os.path.join(v, "keys", "delivery.pk"), "rb").read()
@@ -130,7 +130,7 @@ EOF
   broker_deliver "$ID" 3 forge-sig
   rm -f "$V/state.bin"
   ID=$(device_register)
-  python3 python/broker.py --var "$V" register --reg-file "$V/reg_$ID.bin" >/dev/null
+  python3 framework/broker.py --var "$V" register --reg-file "$V/reg_$ID.bin" >/dev/null
   broker_deliver "$ID" 3 forge-sig
   run_qemu "$V/fw.elf" "$V/accept.log" >/dev/null || true
   expect_reject "forged signature" "bad-sig"

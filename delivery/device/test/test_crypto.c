@@ -1,12 +1,12 @@
 /* Task 6 KAT：SHA-256 (FIPS 180-4) / HMAC-SHA256 (RFC 4231) / HKDF-SHA256 (RFC 5869)。
  * 宿主编译运行：clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c \
- *   delivery/device/sha256.c delivery/device/hmac_sha256.c delivery/device/hkdf.c && /tmp/tc */
+ *   delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c delivery/device/crypto/hkdf.c && /tmp/tc */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
-#include "../sha256.h"
-#include "../hmac_sha256.h"
-#include "../hkdf.h"
+#include "../crypto/sha256.h"
+#include "../crypto/hmac_sha256.h"
+#include "../crypto/hkdf.h"
 
 static int fails = 0;
 

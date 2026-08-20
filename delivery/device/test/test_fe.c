@@ -1,13 +1,13 @@
 /* Task 7：PUF + FE 宿主测试 —— 核心断言：同 D/C 不同 counter 的两次读
  * （噪声不同）必须提取出相同的 SK；不同挑战必须提取出不同 SK。
- * clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/puf.c \
- *   delivery/device/fe.c delivery/device/sha256.c delivery/device/hmac_sha256.c \
- *   delivery/device/hkdf.c && /tmp/tf */
+ * clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/identity/puf.c \
+ *   delivery/device/identity/fe.c delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c \
+ *   delivery/device/crypto/hkdf.c && /tmp/tf */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
-#include "../puf.h"
-#include "../fe.h"
+#include "../identity/puf.h"
+#include "../identity/fe.h"
 
 int main(void){
     uint8_t D[32], C[16], salt[8], R1[96], R2[96], R3[96], SK1[32], SK2[32], SK3[32];

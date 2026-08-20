@@ -1,14 +1,14 @@
 /* Task 8：Monocypher 与 Python cryptography 的跨实现互操作。
  * 先运行 gen_mc_vectors.py 生成 mc_vectors.bin，再：
- * clang -O2 -o /tmp/tm delivery/device/test/test_mc.c delivery/device/aead_ietf.c \
- *   delivery/device/monocypher.c && /tmp/tm
+ * clang -O2 -o /tmp/tm delivery/device/test/test_mc.c delivery/device/crypto/aead_ietf.c \
+ *   delivery/device/crypto/monocypher.c && /tmp/tm
  * 所有输入（含消息长度）都从向量文件读取，不硬编码。 */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
-#include "../monocypher.h"
-#include "../aead_ietf.h"
-#include "../ed_rfc8032.h"
+#include "../crypto/monocypher.h"
+#include "../crypto/aead_ietf.h"
+#include "../crypto/ed_rfc8032.h"
 
 static int fails = 0;
 static void check(const char *name, int ok){

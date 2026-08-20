@@ -1,5 +1,5 @@
 #include "fe.h"
-#include "hkdf.h"
+#include "../crypto/hkdf.h"
 #include <string.h>
 
 void fe_extract(const uint8_t R[96], const uint8_t salt[8], uint8_t SK[32]){

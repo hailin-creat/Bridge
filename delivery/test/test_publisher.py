@@ -3,7 +3,7 @@
 Run: python3 delivery/test/test_publisher.py"""
 import sys, os, struct, json, tempfile, shutil, subprocess
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "framework"))
 
 from bridge_crypto import (sha256, aead_dec, ed_verify, ed_keypair,
                            x25519_keypair, open_seal, ZERO12)
@@ -21,7 +21,7 @@ def test_roundtrip(tmp_path):
     art = os.path.join(tmp_path, "a.bin")
     open(art, "wb").write(b"ARTIFACT-BYTES")
     out = os.path.join(tmp_path, "u.bin")
-    subprocess.run([sys.executable, os.path.join(ROOT, "delivery", "python", "publisher.py"),
+    subprocess.run([sys.executable, os.path.join(ROOT, "delivery", "framework", "publisher.py"),
                     "submit", art, "--pid", "demo", "--ver", "1",
                     "--sk", skf, "--broker-pk", bkf, "--out", out],
                    check=True, capture_output=True)

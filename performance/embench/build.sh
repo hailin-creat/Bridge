@@ -33,13 +33,14 @@ for b in "${benches[@]}"; do
   # baseline (no pass; empty bridge_init via stub.c)
   clang $RT -nostdlib -fuse-ld=lld -T link.ld startup.s $srcs \
     "$EM/support/beebsc.c" shim.c "$ROOT/runtime/lib/semihost.c" \
-    "$ROOT/performance/benchmarks/stub.c" aeabi_helpers.s \
+    "$ROOT/performance/benchmarks/stub.c" "$ROOT/runtime/lib/aeabi_helpers.s" \
     -o "$OUT/${name}_base.elf"
   # instrumented (pass + ledger runtime + shadow stub + aeabi helpers)
   clang $RT -nostdlib -fuse-ld=lld -T link.ld -fpass-plugin=$PASS \
     startup.s $srcs "$EM/support/beebsc.c" shim.c "$ROOT/runtime/lib/semihost.c" \
     "$ROOT/runtime/lib/hsiphash.c" "$ROOT/runtime/lib/ledger.c" \
-    "$ROOT/runtime/lib/fault.c" "$ROOT/runtime/lib/shadow_restore.s" aeabi_helpers.s \
+    "$ROOT/runtime/lib/fault.c" "$ROOT/runtime/lib/shadow_restore.s" \
+    "$ROOT/runtime/lib/aeabi_helpers.s" \
     -DBRIDGE_TABLE_SIZE=$TABLE \
     -o "$OUT/${name}_inst.elf"
   out=$(python3 "$ROOT/runtime/gen/gen_ledger.py" "$OUT/${name}_inst.elf" --bit 32 --table $TABLE)

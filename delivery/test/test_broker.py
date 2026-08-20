@@ -3,13 +3,13 @@
 Run: python3 delivery/test/test_broker.py"""
 import sys, os, struct, json, tempfile, shutil, subprocess
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "framework"))
 
 from bridge_crypto import (sha256, hkdf, aead_dec, ed_verify, x25519_keypair,
                            x25519_shared, open_seal, ZERO12, ctx)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PY = os.path.join(ROOT, "delivery", "python")
+PY = os.path.join(ROOT, "delivery", "framework")
 
 
 def run(args, cwd=ROOT):

@@ -1,6 +1,6 @@
 #include "puf.h"
-#include "hmac_sha256.h"
-#include "sha256.h"
+#include "../crypto/hmac_sha256.h"
+#include "../crypto/sha256.h"
 #include <string.h>
 
 void puf_read(const uint8_t D[32], const uint8_t C[16], uint32_t counter,

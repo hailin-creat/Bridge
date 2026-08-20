@@ -3,7 +3,7 @@
 Run: python3 delivery/test/test_roles.py"""
 import sys, os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "framework"))
 
 from roles import role_manifest_bytes, sign_manifest, verify_manifest
 from bridge_crypto import ed_keypair

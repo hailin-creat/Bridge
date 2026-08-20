@@ -4,3 +4,8 @@ Ledger.txt
 parameter.txt
 performance/embench/embench-iot/
 delivery/var/
+.claude/settings.local.json
+performance/benchmarks/coremark/
+delivery/device/test/mc_vectors.bin
+__pycache__/
+*.pyc

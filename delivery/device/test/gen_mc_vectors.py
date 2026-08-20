@@ -7,7 +7,7 @@ mc_vectors.bin 布局（全小端）：
 消息长度由文件给出 —— C 侧不硬编码任何字符串。"""
 import struct, sys, os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "framework"))
 from bridge_crypto import x25519_keypair, x25519_shared, ed_keypair, ed_sign, aead_enc
 
 MSG = b"mc-interop-payload-32-bytes!!!!!"[:32]

@@ -3,7 +3,7 @@
 Run: python3 delivery/test/test_bridge_crypto.py"""
 import sys, os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from delivery.python.bridge_crypto import (
+from delivery.framework.bridge_crypto import (
     sha256, hkdf, aead_enc, aead_dec, ed_sign, ed_verify, ed_keypair,
     x25519_keypair, x25519_shared, seal, open_seal, ZERO12, ctx)
 

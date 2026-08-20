@@ -11,14 +11,14 @@
  * 交付对象 T_i 整体读入 P 区（0x20000000，≤48K）作暂存 —— P 镜像紧凑
  * （~5K）+ 账本（~3K），单次 AEAD 解密原地进行，验证通过后再 memmove 安装。
  */
-#include "monocypher.h"
-#include "sha256.h"
-#include "sha512.h"
-#include "hkdf.h"
-#include "puf.h"
-#include "fe.h"
-#include "aead_ietf.h"
-#include "ed_rfc8032.h"
+#include "crypto/monocypher.h"
+#include "crypto/sha256.h"
+#include "crypto/sha512.h"
+#include "crypto/hkdf.h"
+#include "identity/puf.h"
+#include "identity/fe.h"
+#include "crypto/aead_ietf.h"
+#include "crypto/ed_rfc8032.h"
 #include "semihost.h"
 #include <stdint.h>
 #include <string.h>
