@@ -33,9 +33,12 @@ def test_broker_flow(tmp_path):
     r = run([var, "init", "--n", "3", "--t", "2"])
     assert r.returncode == 0, r.stderr
 
-    # 阶段一：发布 + 验收（A = 真实插桩 ELF，账本表 2048 与 runtime 构建一致）
-    elf = os.path.join(ROOT, "build", "app.elf")
-    assert os.path.exists(elf), "run bash runtime/scripts/build.sh first"
+    # 阶段一：发布 + 验收（A = 交付负载 ELF，TABLE=256，含 __ledger_vma__ 符号）
+    elf = os.path.join(ROOT, "delivery", "var", "app_payload.elf")
+    if not os.path.exists(elf):
+        subprocess.run(["bash", "delivery/payload/build.sh"], check=True, cwd=ROOT,
+                       capture_output=True)
+    assert os.path.exists(elf), "run bash delivery/payload/build.sh first"
     run_pub(var, elf, "demo", 1)
     r = run([var, "accept", "--submission", os.path.join(var, "upstream.bin")])
     assert r.returncode == 0, r.stderr
@@ -58,8 +61,7 @@ def test_broker_flow(tmp_path):
     assert r.returncode == 0, r.stderr
 
     # 阶段三：交付构造
-    r = run([var, "deliver", "--pid", "demo", "--ver", "1", "--id", id_i,
-             "--table", "2048"])
+    r = run([var, "deliver", "--pid", "demo", "--ver", "1", "--id", id_i])
     assert r.returncode == 0, r.stderr
 
     # 阶段四（设备侧模拟）：解析 T_i、解 K_root、验 σ_B、四哈希校验
@@ -93,6 +95,7 @@ def test_broker_flow(tmp_path):
     assert ed_verify(d_pk, sig, M), "σ_B must verify"
     obj = json.loads(M.decode())
     assert obj["PI"]["id_i"] == id_i and obj["PI"]["ver"] == 1
+    assert obj["PI"]["L_VMA"] == 0x20000840
     assert obj["H_P"] == sha256(P).hex()
     assert obj["H_L"] == sha256(L).hex()
     assert obj["H_E"] == sha256(E_i).hex()

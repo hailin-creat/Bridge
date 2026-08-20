@@ -155,10 +155,19 @@ def cmd_deliver(a):
         P[0x400 if len(P) > 0x400 else 0] ^= 1
         P = bytes(P)
 
+    # 账本安装地址：从负载 ELF 的 __ledger_vma__ 符号读取（经 σ_B 认证地传给设备）
+    r = subprocess.run(["llvm-nm", work], capture_output=True, text=True)
+    lvma = 0
+    for line in r.stdout.splitlines():
+        if "__ledger_vma__" in line:
+            lvma = int(line.split()[0], 16)
+    if not lvma:
+        sys.exit("__ledger_vma__ not found in payload ELF")
+
     E_i = seal(pk_i, K_root, aad=c)
     M = canonical({"decl": "BRIDGE delivery v1", "PI": {
         "id_P": a.pid, "ver": a.ver, "id_i": a.id, "H_U": up["H_U"],
-        "H_P": sha256(P).hex(), "t": int(time.time())},
+        "H_P": sha256(P).hex(), "t": int(time.time()), "L_VMA": lvma},
         "H_L": sha256(L).hex(), "H_P": sha256(P).hex(),
         "H_E": sha256(E_i).hex()})
     dsk = open(os.path.join(a.var, "keys", "delivery.sk"), "rb").read()
