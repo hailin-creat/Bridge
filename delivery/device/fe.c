@@ -1,5 +1,6 @@
 #include "fe.h"
 #include "hkdf.h"
+#include <string.h>
 
 void fe_extract(const uint8_t R[96], const uint8_t salt[8], uint8_t SK[32]){
     uint8_t dec[32];
@@ -16,5 +17,6 @@ void fe_extract(const uint8_t R[96], const uint8_t salt[8], uint8_t SK[32]){
         }
         dec[i] = v;
     }
-    hkdf_sha256(dec, 32, salt, 8, (const uint8_t *)"BRIDGE-fe-v1", 11, SK, 32);
+    hkdf_sha256(dec, 32, salt, 8, (const uint8_t *)"BRIDGE-fe-v1",
+                strlen("BRIDGE-fe-v1"), SK, 32);
 }

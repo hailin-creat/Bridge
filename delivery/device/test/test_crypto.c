@@ -1,0 +1,62 @@
+/* Task 6 KAT：SHA-256 (FIPS 180-4) / HMAC-SHA256 (RFC 4231) / HKDF-SHA256 (RFC 5869)。
+ * 宿主编译运行：clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c \
+ *   delivery/device/sha256.c delivery/device/hmac_sha256.c delivery/device/hkdf.c && /tmp/tc */
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include "../sha256.h"
+#include "../hmac_sha256.h"
+#include "../hkdf.h"
+
+static int fails = 0;
+
+static void hex(const uint8_t *b, int n){ for (int i = 0; i < n; i++) printf("%02x", b[i]); }
+
+static void check(const char *name, const uint8_t *got, const uint8_t *exp, int n){
+    if (memcmp(got, exp, n)){
+        fails++;
+        printf("FAIL %s: got ", name);
+        hex(got, n);
+        puts("");
+    } else {
+        printf("ok %s\n", name);
+    }
+}
+
+int main(void){
+    uint8_t out[64];
+    sha256((const uint8_t *)"abc", 3, out);
+    check("sha256-abc", out,
+          (uint8_t[]){0xba,0x78,0x16,0xbf,0x8f,0x01,0xcf,0xea,0x41,0x41,0x40,0xde,
+                      0x5d,0xae,0x22,0x23,0xb0,0x03,0x61,0xa3,0x96,0x17,0x7a,0x9c,
+                      0xb4,0x10,0xff,0x61,0xf2,0x00,0x15,0xad}, 32);
+    sha256((const uint8_t *)"", 0, out);
+    check("sha256-empty", out,
+          (uint8_t[]){0xe3,0xb0,0xc4,0x42,0x98,0xfc,0x1c,0x14,0x9a,0xfb,0xf4,0xc8,
+                      0x99,0x6f,0xb9,0x24,0x27,0xae,0x41,0xe4,0x64,0x9b,0x93,0x4c,
+                      0xa4,0x95,0x99,0x1b,0x78,0x52,0xb8,0x55}, 32);
+
+    hmac_sha256((const uint8_t *)
+                "\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b"
+                "\x0b\x0b\x0b\x0b", 20,
+                (const uint8_t *)"Hi There", 8, out);
+    check("hmac-rfc4231-1", out,
+          (uint8_t[]){0xb0,0x34,0x4c,0x61,0xd8,0xdb,0x38,0x53,0x5c,0xa8,0xaf,0xce,
+                      0xaf,0x0b,0xf1,0x2b,0x88,0x1d,0xc2,0x00,0xc9,0x83,0x3d,0xa7,
+                      0x26,0xe9,0x37,0x6c,0x2e,0x32,0xcf,0xf7}, 32);
+
+    hkdf_sha256((const uint8_t *)
+                "\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b\x0b"
+                "\x0b\x0b\x0b\x0b\x0b\x0b", 22,
+                (const uint8_t *)"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c", 13,
+                (const uint8_t *)"\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9", 10, out, 42);
+    check("hkdf-rfc5869-a1", out,
+          (uint8_t[]){0x3c,0xb2,0x5f,0x25,0xfa,0xac,0xd5,0x7a,0x90,0x43,0x4f,0x64,
+                      0xd0,0x36,0x2f,0x2a,0x2d,0x2d,0x0a,0x90,0xcf,0x1a,0x5a,0x4c,
+                      0x5d,0xb0,0x2d,0x56,0xec,0xc4,0xc5,0xbf,0x34,0x00,0x72,0x08,
+                      0xd5,0xb8,0x87,0x18,0x58,0x65}, 42);
+
+    if (fails){ printf("%d FAILURES\n", fails); return 1; }
+    puts("ALL PASS");
+    return 0;
+}

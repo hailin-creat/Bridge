@@ -25,7 +25,12 @@ static void sub_L(uint64_t a[4]){
 }
 
 /* h（64B，LE 512 位整数）mod L → 32B LE。逐位长除法：
- * 每次移位后 r < 2L，最多减一次 L；r 恒 < 2^254，4 肢不溢出。 */
+ * 每次移位后 r < 2L，最多减一次 L；r 恒 < 2^254，4 肢不溢出。
+ *
+ * noinline 是必需的：clang-18 对 armv7m 在 -O2 内联本函数后，
+ * 调用方把已被内联代码复用的 r4 当作 hl 指针传入 crypto_eddsa_check_equation
+ * （寄存器分配 use-after-clobber，QEMU M3 上实测验证失败）。 */
+__attribute__((noinline))
 static void mod_L(const uint8_t h[64], uint8_t out[32]){
     uint64_t r[4] = {0, 0, 0, 0};
     for (int byte = 63; byte >= 0; byte--){
@@ -44,14 +49,26 @@ static void mod_L(const uint8_t h[64], uint8_t out[32]){
             out[i * 8 + j] = (uint8_t)(r[i] >> (8 * j));
 }
 
-int ed25519_rfc8032_check(const uint8_t sig[64], const uint8_t pk[32],
+uint8_t g_dbg_h[16];
+uint8_t g_dbg_in[24];
+uint8_t g_dbg_hl[32];
+__attribute__((noinline))
+int ed25519_rfc8032_check(const uint8_t *sig, const uint8_t *pk,
                           const uint8_t *msg, size_t len){
-    uint8_t buf[32 + 32 + len], h[64], hl[32];
+    uint8_t buf[32 + 32 + 512], h[64], hl[32];   /* 固定缓冲（M ≤ 512B） */
+    memcpy(g_dbg_in, sig, 8);
+    memcpy(g_dbg_in + 8, pk, 8);
+    memcpy(g_dbg_in + 16, msg, 8);
     size_t pos = 0;
     memcpy(buf + pos, sig, 32); pos += 32;             /* R */
     memcpy(buf + pos, pk, 32);  pos += 32;             /* A */
     memcpy(buf + pos, msg, len);                       /* M */
     sha512(buf, 64 + len, h);
+    memcpy(g_dbg_h, h, 16);
     mod_L(h, hl);                                      /* h mod L（LE） */
-    return crypto_eddsa_check_equation(sig, pk, hl) == 0;
+    memcpy(g_dbg_hl, hl, 32);
+    /* TEMP: volatile 函数指针间接调用（绕过可能的直接调用误编译） */
+    int (*volatile fp)(const uint8_t *, const uint8_t *, const uint8_t *) =
+        crypto_eddsa_check_equation;
+    return fp(sig, pk, hl) == 0;
 }

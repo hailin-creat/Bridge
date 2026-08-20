@@ -31,6 +31,15 @@ int sh_read(int fd, void *buf, unsigned n){
     uint32_t a[3] = {(uint32_t)fd, (uint32_t)buf, n};
     return semihost(SH_READ, a);
 }
+__attribute__((section(".cfi"), noinline, used))
+void sh_write(int fd, const void *buf, unsigned n){
+    uint32_t a[3] = {(uint32_t)fd, (uint32_t)buf, n};
+    semihost(SH_WRITE, a);
+}
+__attribute__((section(".cfi"), noinline, used))
+void sh_close(int fd){
+    semihost(SH_CLOSE, (const void *)(uintptr_t)fd);
+}
 __attribute__((section(".cfi"), noinline, used, noreturn))
 void sh_exit(int code){
     uint32_t a[2] = {ADP_Stopped_ApplicationExit, (uint32_t)code};

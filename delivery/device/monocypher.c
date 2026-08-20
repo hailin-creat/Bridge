@@ -1971,6 +1971,7 @@ static int slide_step(slide_ctx *ctx, int width, int i, const u8 scalar[32])
 int crypto_eddsa_check_equation(const u8 signature[64], const u8 public_key[32],
                                 const u8 h[32])
 {
+
 	ge minus_A; // -public_key
 	ge minus_R; // -first_half_of_signature
 	const u8 *s = signature + 32;
@@ -2025,13 +2026,13 @@ int crypto_eddsa_check_equation(const u8 signature[64], const u8 public_key[32],
 	// and ensures consistency with batched verification.
 	ge_cached cached;
 	u8 check[32];
-	static const u8 zero_point[32] = {1}; // Point of order 1
 	ge_cache(&cached, &minus_R);
 	ge_add(sum, sum, &cached);
 	ge_double(sum, sum, &minus_R); // reuse minus_R as temporary
 	ge_double(sum, sum, &minus_R); // reuse minus_R as temporary
 	ge_double(sum, sum, &minus_R); // reuse minus_R as temporary
 	ge_tobytes(check, sum);
+	static const u8 zero_point[32] = {1}; // Point of order 1
 	return crypto_verify32(check, zero_point);
 }
 

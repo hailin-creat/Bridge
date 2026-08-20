@@ -6,6 +6,7 @@
 #define BRIDGE_ED_RFC8032_H
 #include <stdint.h>
 #include <stddef.h>
-int ed25519_rfc8032_check(const uint8_t sig[64], const uint8_t pk[32],
+__attribute__((noinline))
+int ed25519_rfc8032_check(const uint8_t *sig, const uint8_t *pk,
                           const uint8_t *msg, size_t len);
 #endif
