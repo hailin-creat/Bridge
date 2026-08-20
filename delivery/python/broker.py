@@ -150,10 +150,6 @@ def cmd_deliver(a):
     if r.returncode != 0:
         sys.exit("objcopy failed: %s" % r.stderr)
     P = open(P_path, "rb").read()
-    if a.wrong_payload:                      # 测试钩子：哈希之后篡改
-        P = bytearray(P)
-        P[0x400 if len(P) > 0x400 else 0] ^= 1
-        P = bytes(P)
 
     # 账本安装地址：从负载 ELF 的 __ledger_vma__ 符号读取（经 σ_B 认证地传给设备）
     r = subprocess.run(["llvm-nm", work], capture_output=True, text=True)
@@ -176,6 +172,10 @@ def cmd_deliver(a):
         sig = bytearray(sig)
         sig[0] ^= 1
         sig = bytes(sig)
+    if a.wrong_payload:                      # 测试钩子：M（含 H_P）签名之后篡改 P
+        P = bytearray(P)
+        P[0x400 if len(P) > 0x400 else 0] ^= 1
+        P = bytes(P)
 
     pt = (struct.pack("<I", len(P)) + P
           + struct.pack("<I", len(L)) + L
