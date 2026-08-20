@@ -95,7 +95,11 @@ def test_broker_flow(tmp_path):
     assert ed_verify(d_pk, sig, M), "σ_B must verify"
     obj = json.loads(M.decode())
     assert obj["PI"]["id_i"] == id_i and obj["PI"]["ver"] == 1
-    assert obj["PI"]["L_VMA"] == 0x20000840
+    # L_VMA 必须等于负载 ELF 的 __ledger_vma__ 符号值（布局随构建变化，动态读取）
+    r = subprocess.run(["llvm-nm", elf], capture_output=True, text=True)
+    lvma = int([l.split()[0] for l in r.stdout.splitlines()
+                if "__ledger_vma__" in l][0], 16)
+    assert obj["PI"]["L_VMA"] == lvma
     assert obj["H_P"] == sha256(P).hex()
     assert obj["H_L"] == sha256(L).hex()
     assert obj["H_E"] == sha256(E_i).hex()
