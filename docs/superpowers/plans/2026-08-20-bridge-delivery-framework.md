@@ -42,7 +42,7 @@
 
 ```python
 import subprocess, sys, os, struct
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "iot", "gen"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "runtime", "gen"))
 from hsiphash_ref import block_tag
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
