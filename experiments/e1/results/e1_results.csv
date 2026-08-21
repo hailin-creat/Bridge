@@ -1,0 +1,10 @@
+attack,surface,goal,outcome,evidence
+"A1 decompress-output divergence","Local","G3","FAULT(caught)","BRIDGE FAULT id=0000000a got=379f52fa exp=11dea7ab"
+"A2 verify->exec TOCTOU","Local","G3","FAULT(caught)","BRIDGE FAULT id=0000000a got=9452f11c exp=54373770"
+"A4 runtime-policy forgery (self-consistent swap)","Local","G3/G4","FAULT(caught)","BRIDGE FAULT id=0000000a got=ebe92f20 exp=c32a844f"
+"parity:tampered-payload","Network","G1/G2","REJECT(caught)","REJECT hash-p"
+"parity:rollback","Network","G1/G2","REJECT(caught)","REJECT version"
+"parity:wrong-device","Network","G1/G2","REJECT(caught)","REJECT kroot"
+"parity:insufficient-multisig","Network","G1/G2","REJECT(caught)","REJECT role-manifest-sigs"
+"parity:forged-sig","Network","G1/G2","REJECT(caught)","REJECT bad-sig"
+"A3 persistent-image tamper (cross-boot)","Local","G3","caught (analytic)","mechanism==A1/A2: ledger recomputes live bytes at every __bb_verify (tamper-timing-independent); boot path re-derives K_rt identically to do_accept -> tampered persisted image faults at next exec"
