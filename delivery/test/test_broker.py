@@ -99,13 +99,30 @@ def test_broker_flow(tmp_path):
     r = subprocess.run(["llvm-nm", elf], capture_output=True, text=True)
     lvma = int([l.split()[0] for l in r.stdout.splitlines()
                 if "__ledger_vma__" in l][0], 16)
+    tbase = int([l.split()[0] for l in r.stdout.splitlines()
+                 if "__text_start__" in l][0], 16)
     assert obj["PI"]["L_VMA"] == lvma
+    assert obj["PI"]["T_BASE"] == tbase, "T_BASE must equal the payload __text_start__"
     assert obj["H_P"] == sha256(P).hex()
     assert obj["H_L"] == sha256(L).hex()
     assert obj["H_E"] == sha256(E_i).hex()
-    # 账本镜像首字段：magic + K_rt 作为 PRF 密钥
-    assert L[0:4] == struct.pack("<I", 0x42524944)
-    assert L[8:24] == K_rt
+    # 压缩交付：P 现为 P_cz（压缩交付物），H_P 覆盖之；清单声明 lzss 恢复变换
+    # （最终执行对象是解压产物 —— 端到端由 demo.sh 在 Task 4 验证）。
+    assert obj["comp"] == "lzss", "manifest must declare the lzss recovery transform"
+    # 交付账本只携带 tag、不携带 key（broker --no-embed-key）：key 字段为零；
+    # 设备在验收时从设备绑定 K_root 派生 K_rt 写入账本 key 字段。验证：keyless 镜像
+    # 的 key 字段为 0，而其 per-block tag 与用 K_rt 生成的（嵌入 key 的）参考镜像逐字节
+    # 一致——即 tag 仍按 K_rt 计算，只是 key 不随交付对象明文下发。
+    work = os.path.join(tmp_path, "work.elf"); shutil.copyfile(elf, work)
+    ref = os.path.join(tmp_path, "ref.bin")
+    subprocess.run([sys.executable, os.path.join(ROOT, "runtime", "gen", "gen_ledger.py"),
+                    work, "--key", K_rt.hex(), "--out", ref, "--table", "256"],
+                   check=True, capture_output=True)
+    refimg = open(ref, "rb").read()
+    assert L[0:4] == refimg[0:4] == struct.pack("<I", 0x42524944)
+    assert L[8:24] == b"\x00" * 16, "delivered ledger carries NO cleartext key (keyless)"
+    assert refimg[8:24] == K_rt, "reference (embedded) image carries K_rt"
+    assert L[24:] == refimg[24:], "per-block tags match the K_rt-keyed reference"
 
 
 if __name__ == "__main__":

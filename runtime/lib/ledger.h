@@ -7,6 +7,18 @@
 #define BRIDGE_TABLE_SIZE 2048
 #endif
 
+/* Non-swappable handoff for the delivery-derived runtime key K_rt. The device writes
+ * {magic, K_rt} here (device-only SRAM 0x2000C000+, outside the swappable payload image +
+ * ledger); bridge_init reads g_key from here when the handoff magic is present (delivery,
+ * keyless --no-embed-key), else from the ledger key field (standalone, embedded key).
+ * A local attacker's post-accept (P_mal, L_forge) swap touches the payload region
+ * (0x20000000-0x2000BFFF) but not this address, so the magic + K_rt persist -> the key
+ * governing execution stays the device-derived K_rt; a self-consistent forged pair (tags
+ * under an attacker-chosen key) still mismatches under K_rt -> BRIDGE FAULT.
+ * Layout at BRIDGE_RT_KEY_HANDOFF: u32 magic | u32 key[4] (K_rt, 16B). */
+#define BRIDGE_RT_KEY_HANDOFF 0x2000E000u
+#define BRIDGE_RT_KEY_MAGIC   0x4B525442u   /* "BKRT" */
+
 struct ledger_entry { uint32_t off; uint16_t clen; uint32_t tag; };
 
 /* Embedded ledger image -- reserved .ledger section, patched post-link.

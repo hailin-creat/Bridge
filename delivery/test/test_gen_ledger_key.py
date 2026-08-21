@@ -27,6 +27,30 @@ def test_key_field_in_image(tmp_path):
     assert img[0:4] == struct.pack("<I", 0x42524944)   # magic
     assert img[8:24] == k                               # key field
 
+def _gen(elffile, key, out, no_embed=False):
+    """Run gen_ledger with --key/--out and optional --no-embed-key; return image bytes."""
+    cmd = [sys.executable, os.path.join(ROOT, "runtime", "gen", "gen_ledger.py"),
+           elffile, "--key", key, "--out", out]
+    if no_embed:
+        cmd += ["--no-embed-key"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode == 0, "gen_ledger failed: %s" % r.stderr
+    return open(out, "rb").read()
+
+def test_no_embed_key_zeros_keyfield_keeps_tags(tmp_path):
+    """--no-embed-key: the delivered ledger carries NO cleartext key (the device
+    derives K_rt from K_root at acceptance instead), while the per-block tags are
+    still computed under --key (identical to the embedded image)."""
+    elf = os.path.join(ROOT, "build", "app.elf")
+    k = "00112233445566778899aabbccddeeff"
+    kb = bytes.fromhex(k)
+    e = _gen(elf, k, os.path.join(tmp_path, "embed.bin"))                  # default: embed key
+    x = _gen(elf, k, os.path.join(tmp_path, "keyless.bin"), no_embed=True)  # keyless
+    assert e[0:4] == x[0:4] == struct.pack("<I", 0x42524944)   # magic unchanged
+    assert e[8:24] == kb,            "embedded image must carry the key"
+    assert x[8:24] == b"\x00" * 16,  "keyless image key field must be ZERO (no cleartext key shipped)"
+    assert e[24:] == x[24:],         "per-block tags must be identical (still computed under --key)"
+
 def test_diff_key_diff_image(tmp_path):
     elf = os.path.join(ROOT, "build", "app.elf")
     o1 = os.path.join(tmp_path, "a.bin"); o2 = os.path.join(tmp_path, "b.bin")

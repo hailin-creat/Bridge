@@ -31,6 +31,8 @@ from roles import role_manifest_bytes, sign_manifest
 from registry import Registry
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "delivery", "codec", "lzss"))
+from lzss import compress as lz_compress            # Broker-side payload compression
 MAGIC_T = b"T\x01"
 MAGIC_R = b"R\x01"
 
@@ -139,7 +141,8 @@ def cmd_deliver(a):
     L_path = os.path.join(a.var, "L.bin")
     r = subprocess.run([sys.executable, os.path.join(ROOT, "runtime", "gen", "gen_ledger.py"),
                         work, "--key", K_rt.hex(), "--out", L_path,
-                        "--table", str(a.table)], capture_output=True, text=True)
+                        "--table", str(a.table), "--no-embed-key"],
+                       capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("gen_ledger failed: %s" % r.stderr)
     L = open(L_path, "rb").read()
@@ -150,20 +153,28 @@ def cmd_deliver(a):
     if r.returncode != 0:
         sys.exit("objcopy failed: %s" % r.stderr)
     P = open(P_path, "rb").read()
+    P = lz_compress(P)                                # delivered artifact is now P_cz (compressed)
 
-    # 账本安装地址：从负载 ELF 的 __ledger_vma__ 符号读取（经 σ_B 认证地传给设备）
+    # 账本安装地址 + 文本基址：从负载 ELF 符号读取（经 σ_B 认证地传给设备）。
+    # T_BASE = __text_start__：设备据此定位 __bb_verify 的内容地址（text_base+off+4），
+    # 用于运行时保护与 E1 攻击注入（A1/A2 字节篡改打在验证块内容上）。
     r = subprocess.run(["llvm-nm", work], capture_output=True, text=True)
     lvma = 0
+    tbase = 0
     for line in r.stdout.splitlines():
         if "__ledger_vma__" in line:
             lvma = int(line.split()[0], 16)
+        if "__text_start__" in line:
+            tbase = int(line.split()[0], 16)
     if not lvma:
         sys.exit("__ledger_vma__ not found in payload ELF")
+    if not tbase:
+        sys.exit("__text_start__ not found in payload ELF")
 
     E_i = seal(pk_i, K_root, aad=c)
-    M = canonical({"decl": "BRIDGE delivery v1", "PI": {
+    M = canonical({"decl": "BRIDGE delivery v1", "comp": "lzss", "PI": {
         "id_P": a.pid, "ver": a.ver, "id_i": a.id, "H_U": up["H_U"],
-        "H_P": sha256(P).hex(), "t": int(time.time()), "L_VMA": lvma},
+        "H_P": sha256(P).hex(), "t": int(time.time()), "L_VMA": lvma, "T_BASE": tbase},
         "H_L": sha256(L).hex(), "H_P": sha256(P).hex(),
         "H_E": sha256(E_i).hex()})
     dsk = open(os.path.join(a.var, "keys", "delivery.sk"), "rb").read()

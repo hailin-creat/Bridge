@@ -19,7 +19,12 @@
 #include "identity/fe.h"
 #include "crypto/aead_ietf.h"
 #include "crypto/ed_rfc8032.h"
+#include "lzss.h"
+#include "ledger.h"
 #include "semihost.h"
+#ifdef ATTACK_A4
+#include "a4_swap.h"
+#endif
 #include <stdint.h>
 #include <string.h>
 
@@ -161,6 +166,9 @@ static int boot_trust(void){
  * S\x01 ‖ u32 32 D ‖ u32 16 C_i ‖ u32 8 h_i ‖ u32 48 s_i ‖ u32 20 lastver_ct ‖ u32 4 noise_ctr */
 static uint8_t g_D[32], g_C[16], g_h[8], g_s[48], g_lv[20];
 static uint32_t g_ctr;
+/* 账本暂存：解压 P_cz 会覆写整个 P 区（APP_BASE..），L 必须先暂存到设备 .bss
+ * （P 区外）以免丢失。table 256 → L ≤ 24+256*12=3096B。 */
+static uint8_t g_Lbuf[24 + 256 * 12];
 
 static int state_load(void){
     static uint8_t st[256];
@@ -264,6 +272,24 @@ static void reject(const char *why){
     sh_exit(1);
 }
 
+/* ---- E1 attack-injection helpers (ifdef-guarded; mirror runtime/app/main.c ATTACK) ----
+ * min_block_off: scan a ledger image for the min non-zero block off = first-executed block.
+ * tamper_exec_text: flip one byte in that block's content (right after its __bb_verify);
+ *   the next __bb_verify recomputes a mismatched tag under g_key -> BRIDGE FAULT. */
+static uint32_t min_block_off(const uint8_t *base){
+    uint32_t min = 0xFFFFFFFFu;                          /* entries are a hash table -> scan all slots */
+    for (uint32_t i = 0; i < 256; i++){                   /* table 256 (broker default; matches g_Lbuf) */
+        uint32_t off = rd32(base + 24 + 12 * i);
+        if (off != 0 && off < min) min = off;
+    }
+    return min;
+}
+static void tamper_exec_text(const uint8_t *ledger_base, uint32_t text_base){
+    uint32_t off = min_block_off(ledger_base);
+    volatile uint8_t *cp = (volatile uint8_t *)(text_base + off + 4);
+    *cp ^= 0xFF;
+}
+
 static void do_accept(void){
     uint8_t tmp[64], sk_i[32], pk_i[32];
     memcpy(tmp, g_D, 32);
@@ -328,6 +354,17 @@ static void do_accept(void){
     if (!aead_ietf_unlock((uint8_t *)W, W + lenW - 16, K_enc, ZERO12, ctx, lctx,
                           W, lenW - 16)) reject("decrypt");
 
+    /* 派生账本 PRF 密钥 K_rt（与 Broker 同参：HKDF(K_root,"BRIDGE-rt-v1",ctx‖"|rt",16)）。
+     * 交付账本只携带 tag、不携带 key（broker --no-embed-key）；运行时密钥由设备从设备
+     * 绑定的 K_root 派生——本地攻击者即使读出交付对象也得不到 key，无法为恶意镜像
+     * 伪造 tag 匹配的账本。ctx 此刻仍指向 T 头（安装会覆写 APP_BASE），故先派生、
+     * 安装后再写入已安装账本的 key 字段，供 bridge_init 读取。 */
+    uint8_t K_rt[16], info_rt[64 + 3];
+    memcpy(info_rt, ctx, lctx);
+    memcpy(info_rt + lctx, "|rt", 3);
+    hkdf_sha256(K_root, 32, (const uint8_t *)"BRIDGE-rt-v1", strlen("BRIDGE-rt-v1"),
+                info_rt, lctx + 3, K_rt, 16);
+
     /* 解析 pt = lenP|P|lenL|L|lenM|M|64|sig */
     uint32_t q = 0;
     uint32_t lenP = rd32(W + q); q += 4;
@@ -345,10 +382,16 @@ static void do_accept(void){
     char f_id[33];
     if (json_get_str(M, lenM, "id_i", f_id, sizeof(f_id)) != 0
         || memcmp(f_id, id_hex, 16) != 0) reject("wrong-device");
-    uint32_t ver = 0, lvma = 0;
+    uint32_t ver = 0, lvma = 0, tbase = 0;
     if (json_get_u32(M, lenM, "ver", &ver) != 0) reject("manifest-ver");
     if (json_get_u32(M, lenM, "L_VMA", &lvma) != 0 || lvma == 0
         || lvma >= APP_BASE + APP_CAP) reject("manifest-lvma");
+    if (json_get_u32(M, lenM, "T_BASE", &tbase) != 0 || tbase == 0
+        || tbase < APP_BASE || tbase >= APP_BASE + APP_CAP) reject("manifest-tbase");
+    /* 恢复变换声明：manifest comp 必须为 lzss（本原型仅支持此变换） */
+    char f_comp[16];
+    if (json_get_str(M, lenM, "comp", f_comp, sizeof(f_comp)) != 0
+        || f_comp[4] != 0 || memcmp(f_comp, "lzss", 4) != 0) reject("comp");
     /* 版本单调：解封 last_ver */
     uint32_t last_ver = 0;
     if (!aead_ietf_unlock((uint8_t *)&last_ver, g_lv + 4, K_ver, ZERO12, NULL, 0,
@@ -374,26 +417,57 @@ static void do_accept(void){
     if (lenL < 8 || rd32(L) != 0x42524944u) reject("ledger-magic");
     if (rd32(L + 4) == 0 || rd32(L + 4) > 256) reject("ledger-nblocks");
 
-    /* 安装：先搬 P（跳过账本占位区），后写账本。
-     * 顺序不可颠倒：账本目的区 [lvma, lvma+lenL) 与暂存区内的 P 源重叠，
-     * 若先写账本会破坏 P 的源字节。 */
+    /* 恢复变换 + 安装：交付负载 P 是压缩的 P_cz（manifest comp=lzss）。先暂存 L 到
+     * g_Lbuf（P 区外），把 P_cz 挪到 P 区末端，再向前解压到 APP_BASE（写
+     * [APP_BASE,+olen)、读 [APP_BASE+APP_CAP-lenP_cz,…)；无重叠条件 olen+lenP_cz≤APP_CAP）。
+     * 解压产物 P_exec 已在 APP_BASE，账本空洞在 lvma：写 L（暂存）入空洞、写 K_rt 入
+     * key 字段。账本只携带 tag、不携带 key；运行时密钥由设备派生（见上文 K_rt）。 */
+    memcpy(g_Lbuf, L, lenL);
     {
+        uint32_t src_dst = APP_BASE + APP_CAP - lenP;       /* P_cz 搬到 P 区末端 */
+        volatile uint8_t *s = (volatile uint8_t *)src_dst;
+        for (uint32_t i = 0; i < lenP; i++) s[i] = P[i];    /* P 在 W 内（APP_BASE 偏移），与末端无重叠 */
+        size_t olen = lzss_decompress((const uint8_t *)src_dst, lenP,
+                                      (uint8_t *)APP_BASE, APP_CAP);
+        if (olen == (size_t)-1 || olen > APP_CAP) reject("decompress");
         uint32_t ledger_off = lvma - APP_BASE;
-        if (ledger_off > lenP || lenP < ledger_off + lenL) reject("install-layout");
-        {
-            volatile uint8_t *dd = (volatile uint8_t *)APP_BASE;
-            for (uint32_t mi = 0; mi < ledger_off; mi++) dd[mi] = P[mi];
-        }
-        {
-            volatile uint8_t *dd = (volatile uint8_t *)(lvma + lenL);
-            for (uint32_t mi = 0; mi < lenP - ledger_off - lenL; mi++)
-                dd[mi] = P[ledger_off + lenL + mi];
-        }
+        if (ledger_off + lenL > olen) reject("install-layout");
     }
+#ifdef ATTACK_A1
+    /* diverge P_exec right after the recovery (decompression) transform, before install.
+     * H_P covered P_cz (the delivered artifact); the ledger covers P_exec (the executed
+     * object). The transform output is the first place executed != delivered can arise. */
+    tamper_exec_text(g_Lbuf, tbase);
+    p("ATTACK A1: tampered decompressed output\n");
+#endif
     {
         volatile uint8_t *ld = (volatile uint8_t *)lvma;
-        for (uint32_t li = 0; li < lenL; li++) ld[li] = L[li];
+        for (uint32_t li = 0; li < lenL; li++) ld[li] = g_Lbuf[li];
     }
+    /* 写入设备派生的 K_rt 到不可替换 handoff（设备 RAM 0x2000C000+，负载镜像与账本均
+     * 不可触及），而非账本 key 字段——账本可被本地攻击者整体替换，key 不能放在可替换
+     * 的账本里。bridge_init 见账本 key 字段为 0（keyless）时从 handoff 读 g_key。至此
+     * 交付对象自始至终不含明文 key，运行时密钥也不在可替换镜像里（仅设备 RAM handoff）。 */
+    {
+        volatile uint32_t *hk = (volatile uint32_t *)BRIDGE_RT_KEY_HANDOFF;
+        volatile uint8_t *hkb = (volatile uint8_t *)BRIDGE_RT_KEY_HANDOFF;
+        hk[0] = BRIDGE_RT_KEY_MAGIC;                          /* mark the handoff present */
+        for (int ki = 0; ki < 16; ki++) hkb[4 + ki] = K_rt[ki]; /* K_rt after the magic */
+    }
+#ifdef ATTACK_A2
+    /* diverge the correctly-recovered+installed object in the verify→execute window
+     * (post-install, pre-jump): the object was right, a local attacker tampers it before
+     * it runs. The ledger recomputes from the tampered live bytes -> BRIDGE FAULT. */
+    tamper_exec_text((uint8_t *)lvma, tbase);
+    p("ATTACK A2: tampered installed object (verify→exec TOCTOU)\n");
+#endif
+#ifdef ATTACK_A4
+    /* post-accept self-consistent policy swap: replace (P_exec, L) with a malicious
+     * (P_mal, L_forge) forged under an attacker-chosen key. The device-derived K_rt
+     * lives in the non-swappable handoff (untouched by the payload-region swap), so
+     * bridge_init recomputes P_mal under K_rt -> != L_forge -> BRIDGE FAULT. */
+    a4_swap(lvma, APP_BASE, APP_CAP);
+#endif
     /* 封存新版本状态并写回 */
     {
         uint8_t mac[16], verb[4];

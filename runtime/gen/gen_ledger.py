@@ -68,6 +68,11 @@ def main():
                     help="16-byte ledger PRF key as 32 hex chars (default: random)")
     ap.add_argument("--out", default=None,
                     help="also write the ledger image bytes to this path")
+    ap.add_argument("--no-embed-key", action="store_true",
+                    help="zero the key field in the image -- the device derives K_rt "
+                         "from K_root at acceptance and writes it into the installed "
+                         "ledger; tags are still computed under --key, only the key is "
+                         "not shipped in cleartext")
     a = ap.parse_args()
     if a.bit != 32:
         raise SystemExit("hsiphash tag width is fixed at 32 (got --bit %d)" % a.bit)
@@ -121,8 +126,13 @@ def main():
     ENTRIES_OFF = HEADER
     IMG_SIZE = ENTRIES_OFF + TBL * 12
     img = bytearray(IMG_SIZE)
+    # The key field is zeroed under --no-embed-key: the delivered ledger then carries
+    # no cleartext key (the device derives K_rt from K_root at acceptance and writes
+    # it into the installed ledger's key field before execution). Tags above are
+    # still computed under the real key, so they verify once g_key is restored.
+    hdr_key = [0, 0, 0, 0] if a.no_embed_key else key
     struct.pack_into("<II4I", img, 0, BRIDGE_MAGIC, nblocks,
-                     key[0], key[1], key[2], key[3])
+                     hdr_key[0], hdr_key[1], hdr_key[2], hdr_key[3])
     for slot in range(TBL):
         if table[slot] is not None:
             off, clen, tag = table[slot]

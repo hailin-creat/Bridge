@@ -78,7 +78,17 @@ void bridge_init(void){
     if (g_nblocks == 0 || g_nblocks > BRIDGE_TABLE_SIZE){
         sh_write0("ERR ledger size\n"); sh_exit(5);
     }
-    for (int i = 0; i < 4; i++) g_key[i] = g_ledger_img.key[i];
+    /* g_key source: if the device wrote the non-swappable K_rt handoff (magic present,
+     * delivery path, keyless ledger) -> read K_rt from the handoff; else (standalone,
+     * embedded key in the ledger) -> read the ledger key field. The handoff is in
+     * device-only SRAM, untouched by a post-accept (P_mal, L_forge) payload/ledger swap,
+     * so the runtime key cannot be replaced by swapping the installed image. */
+    volatile uint32_t *hk = (volatile uint32_t *)BRIDGE_RT_KEY_HANDOFF;
+    if (hk[0] == BRIDGE_RT_KEY_MAGIC) {
+        for (int i = 0; i < 4; i++) g_key[i] = hk[1 + i];
+    } else {
+        for (int i = 0; i < 4; i++) g_key[i] = g_ledger_img.key[i];
+    }
     g_entries = g_ledger_img.entries;
     sh_write0("BRIDGE ledger loaded (embedded)\n");
 }

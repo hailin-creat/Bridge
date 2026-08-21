@@ -18,6 +18,7 @@ test:
 	python3 delivery/test/test_roles.py
 	python3 delivery/test/test_publisher.py
 	python3 delivery/test/test_broker.py
+	python3 delivery/codec/lzss/test_lzss.py
 	clang -O2 -o /tmp/bridge_tc delivery/device/test/test_crypto.c \
 	  delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c \
 	  delivery/device/crypto/hkdf.c && /tmp/bridge_tc
