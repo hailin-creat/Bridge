@@ -169,6 +169,13 @@ static uint32_t g_ctr;
 /* 账本暂存：解压 P_cz 会覆写整个 P 区（APP_BASE..），L 必须先暂存到设备 .bss
  * （P 区外）以免丢失。table 256 → L ≤ 24+256*12=3096B。 */
 static uint8_t g_Lbuf[24 + 256 * 12];
+/* A3 persistent-image: E_i (sealed K_root) + ctx live in the T buffer at APP_BASE,
+ * which decompression overwrites -- stash them before decompress, then persist
+ * installed.bin + Ei + ctx for boot-from-installed. E_i seals K_root (only the device's
+ * PUF-bound sk_i recovers it), so persisting E_i is safe (unlike persisting K_root). */
+static uint8_t g_Ei_buf[256];
+static uint8_t g_ctx_buf[128];
+static uint32_t g_lenE, g_lctx, g_imglen;
 
 static int state_load(void){
     static uint8_t st[256];
@@ -379,6 +386,25 @@ static void do_accept(void){
 
     /* 统一验收：ed25519_rfc8032_check 返回 1 = 有效 */
     if (ed25519_rfc8032_check(sig, g_delivery_pk, M, lenM) == 0) reject("bad-sig");
+    /* Fix: re-derive the parsed locals from APP_BASE (a constant, not a clobbered
+     * register) after the σ_B verify. clang-18/armv7m/-O2 has a reg-alloc bug
+     * (ed_rfc8032.c:30) that clobbers do_accept's register-resident pointer/length
+     * locals (W, P, L, M, E_i, ctx, ...) across the noinline verify call; re-deriving
+     * from APP_BASE (memory) is robust across all codegen (baseline + A2/A3/A4). */
+    {
+        const uint8_t *_T = (const uint8_t *)APP_BASE;
+        lctx = (uint32_t)_T[2] | ((uint32_t)_T[3] << 8);
+        ctx = _T + 4;
+        uint32_t _pos = 4 + lctx;
+        lenE = rd32(_T + _pos); _pos += 4;
+        E_i = _T + _pos; _pos += lenE;
+        _pos += 4;                       /* skip lenW */
+        W = _T + _pos;
+        uint32_t _q = 0; lenP = rd32(W + _q); _q += 4; P = W + _q; _q += lenP;
+        lenL = rd32(W + _q); _q += 4; L = W + _q; _q += lenL;
+        lenM = rd32(W + _q); _q += 4; M = W + _q; _q += lenM;
+        lens = rd32(W + _q); _q += 4; sig = W + _q;
+    }
     char f_id[33];
     if (json_get_str(M, lenM, "id_i", f_id, sizeof(f_id)) != 0
         || memcmp(f_id, id_hex, 16) != 0) reject("wrong-device");
@@ -423,6 +449,8 @@ static void do_accept(void){
      * 解压产物 P_exec 已在 APP_BASE，账本空洞在 lvma：写 L（暂存）入空洞、写 K_rt 入
      * key 字段。账本只携带 tag、不携带 key；运行时密钥由设备派生（见上文 K_rt）。 */
     memcpy(g_Lbuf, L, lenL);
+    memcpy(g_Ei_buf, E_i, lenE); g_lenE = lenE;           /* stash before decompress overwrites T */
+    memcpy(g_ctx_buf, ctx, lctx); g_lctx = lctx;
     {
         uint32_t src_dst = APP_BASE + APP_CAP - lenP;       /* P_cz 搬到 P 区末端 */
         volatile uint8_t *s = (volatile uint8_t *)src_dst;
@@ -430,6 +458,7 @@ static void do_accept(void){
         size_t olen = lzss_decompress((const uint8_t *)src_dst, lenP,
                                       (uint8_t *)APP_BASE, APP_CAP);
         if (olen == (size_t)-1 || olen > APP_CAP) reject("decompress");
+        g_imglen = (uint32_t)olen;
         uint32_t ledger_off = lvma - APP_BASE;
         if (ledger_off + lenL > olen) reject("install-layout");
     }
@@ -477,6 +506,15 @@ static void do_accept(void){
         g_ctr = g_ctr + 1;
         state_save();
     }
+#if !defined(ATTACK_A1) && !defined(ATTACK_A2) && !defined(ATTACK_A4)
+    /* A3 persistent-image: persist the installed image + sealed K_root (E_i) + ctx for
+     * the boot-from-installed path (attack builds skip this). The image carries the
+     * keyless ledger L at lvma; the boot path re-derives K_rt into the non-swappable
+     * handoff, so a tampered persisted image faults at __bb_verify. */
+    f_write_all("var/installed.bin", (const uint8_t *)APP_BASE, g_imglen);
+    f_write_all("var/inst_ei.bin", g_Ei_buf, g_lenE);
+    f_write_all("var/inst_ctx.bin", g_ctx_buf, g_lctx);
+#endif
 
     p("ACCEPT id=");
     p(id_hex);
@@ -500,13 +538,70 @@ static void do_accept(void){
     for (;;) ;
 }
 
+/* A3 persistent-image boot: load the persisted installed image (no re-delivery),
+ * recover K_root from the sealed E_i (PUF -> sk_i -> X25519), derive K_rt into the
+ * non-swappable handoff, and execute. If installed.bin was tampered between boots
+ * (the A3 attack), the ledger recomputes from the tampered bytes under K_rt at the
+ * first __bb_verify -> BRIDGE FAULT. Compiled in always; selected by BOOT_INSTALLED. */
+static void do_boot_installed(void){
+    uint8_t tmp[64], sk_i[32], pk_i[32];
+    memcpy(tmp, g_D, 32); memcpy(tmp + 32, "x25519-sk", 9); sha256(tmp, 41, sk_i);
+    crypto_x25519_public_key(pk_i, sk_i);
+    char id_hex[33];
+    { uint8_t ih[32]; sha256(pk_i, 32, ih); hex_str(ih, 16, id_hex); }
+    /* PUF -> SK_i -> unseal sk_i (same as do_accept) */
+    uint8_t R[96], SK[32];
+    puf_read(g_D, g_C, g_ctr + 1, R);
+    fe_extract(R, g_h, SK);
+    uint8_t K_seal[32];
+    hkdf_sha256(SK, 32, (const uint8_t *)"BRIDGE-seal-v1", strlen("BRIDGE-seal-v1"),
+                (const uint8_t *)id_hex, 16, K_seal, 32);
+    uint8_t sk2[32];
+    if (!aead_ietf_unlock(sk2, g_s + 32, K_seal, ZERO12, NULL, 0, g_s, 32)
+        || memcmp(sk2, sk_i, 32) != 0) reject("unseal-boot");
+    /* load the persisted sealed E_i + ctx (reuse the stash buffers) */
+    g_lenE = f_read_all("var/inst_ei.bin", g_Ei_buf, sizeof g_Ei_buf);
+    if (g_lenE < 48) reject("no-ei");
+    g_lctx = f_read_all("var/inst_ctx.bin", g_ctx_buf, sizeof g_ctx_buf);
+    if (g_lctx == 0 || g_lctx > 64) reject("no-ctx");
+    /* recover K_root (X25519 + HKDF + AEAD, same as do_accept) */
+    uint8_t shared[32], K_ecdh[32], K_root[32];
+    crypto_x25519(shared, sk_i, g_Ei_buf);
+    hkdf_sha256(shared, 32, (const uint8_t *)"BRIDGE-ecdh-v1", strlen("BRIDGE-ecdh-v1"),
+                g_ctx_buf, g_lctx, K_ecdh, 32);
+    if (!aead_ietf_unlock(K_root, g_Ei_buf + g_lenE - 16, K_ecdh, ZERO12,
+                          g_ctx_buf, g_lctx, g_Ei_buf + 32, g_lenE - 48)) reject("kroot-boot");
+    /* derive K_rt + write the non-swappable handoff */
+    uint8_t K_rt[16], info_rt[64 + 3];
+    memcpy(info_rt, g_ctx_buf, g_lctx); memcpy(info_rt + g_lctx, "|rt", 3);
+    hkdf_sha256(K_root, 32, (const uint8_t *)"BRIDGE-rt-v1", strlen("BRIDGE-rt-v1"),
+                info_rt, g_lctx + 3, K_rt, 16);
+    {
+        volatile uint32_t *hk = (volatile uint32_t *)BRIDGE_RT_KEY_HANDOFF;
+        volatile uint8_t *hkb = (volatile uint8_t *)BRIDGE_RT_KEY_HANDOFF;
+        hk[0] = BRIDGE_RT_KEY_MAGIC;
+        for (int ki = 0; ki < 16; ki++) hkb[4 + ki] = K_rt[ki];
+    }
+    /* load the persisted installed image + execute */
+    uint32_t n = f_read_all("var/installed.bin", (uint8_t *)APP_BASE, APP_CAP);
+    if (n == 0) reject("no-installed");
+    p("BOOT installed (from persisted image)\n");
+    void (*app)(void) = (void (*)(void))(APP_BASE | 1u);
+    app();
+    for (;;) ;
+}
+
 /* ---- 入口 ---- */
 int fw_main(void){
     if (boot_trust() != 0) sh_exit(1);
     if (state_load() != 0){
         do_register();                          /* 不返回 */
     }
+#ifdef BOOT_INSTALLED
+    do_boot_installed();                        /* A3: boot from persisted image */
+#else
     do_accept();
+#endif
     for (;;) ;
     return 0;
 }

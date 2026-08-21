@@ -58,16 +58,35 @@ for c in "tampered-payload:hash-p" "rollback:version" "wrong-device:kroot" "insu
   fi
 done
 
-# ---- A3 (analytic -- not separately run; detection mechanism == A1/A2): persistent-image
-# tamper (cross-boot, Local attacker's persistent-state write). The ledger recomputes from
-# live bytes at EVERY __bb_verify, independent of WHEN the tamper occurred; the
-# persistent-image boot path re-derives K_rt identically to do_accept (demonstrated by
-# A1/A2), so a tampered persisted image faults at the next execution. Listed for threat-
-# model coverage; flagged analytic so the result table distinguishes run vs derived. ----
-record "A3 persistent-image tamper (cross-boot)" "Local" "G3" "caught (analytic)" \
-  "mechanism==A1/A2: ledger recomputes live bytes at every __bb_verify (tamper-timing-independent); boot path re-derives K_rt identically to do_accept -> tampered persisted image faults at next exec"
+# ---- A3: persistent-image tamper (cross-boot). The accepting boot persists
+# installed.bin + sealed E_i + ctx; a later boot (BOOT_INSTALLED) loads it, re-derives
+# K_rt from E_i via PUF, and executes. A local attacker tampers installed.bin between
+# boots -> the ledger recomputes the tampered bytes under K_rt at __bb_verify -> FAULT.
+# (Now a real run: the latent clang-18/armv7m/-O2 reg-alloc bug -- clobbering do_accept's
+# parsed locals across the noinline σ_B verify -- is fixed by re-parsing W after verify.) ----
+A3_LOG=""
+cd "$DEL"
+rm -rf var; mkdir var
+bash payload/build.sh >/dev/null
+ATTACK_DEFS="-DBOOT_INSTALLED" bash device/build.sh >/dev/null && mv var/fw.elf var/fw_boot.elf
+bash device/build.sh >/dev/null
+python3 framework/broker.py --var var init --n 3 --t 2 >/dev/null
+python3 framework/publisher.py submit var/app_payload.elf --pid demo --ver 1 \
+  --sk var/keys/publisher.sk --broker-pk var/keys/broker_x25519.pk --out var/upstream.bin >/dev/null
+python3 framework/broker.py --var var accept --submission var/upstream.bin >/dev/null
+timeout 60 $QEMU -kernel var/fw.elf > var/register.log 2>&1 || true
+ID=$(ls var/reg_*.bin 2>/dev/null | head -1 | sed 's|.*reg_||; s|\.bin||')
+python3 framework/broker.py --var var register --reg-file "var/reg_$ID.bin" >/dev/null
+python3 framework/broker.py --var var deliver --pid demo --ver 1 --id "$ID" >/dev/null
+timeout 60 $QEMU -kernel var/fw.elf > var/accept.log 2>&1 || true   # boot B: accept+install+persist
+python3 -c "b=bytearray(open('var/installed.bin','rb').read()); b[0x100]^=0xFF; open('var/installed.bin','wb').write(b)"   # A3 tamper
+A3_LOG=$(timeout 60 $QEMU -kernel var/fw_boot.elf 2>&1 || true)      # boot C: boot-from-installed (tampered)
+cd "$ROOT"
+if echo "$A3_LOG" | grep -q "BRIDGE FAULT"; then
+  record "A3 persistent-image tamper (cross-boot)" "Local" "G3" "FAULT(caught)" "$(echo "$A3_LOG" | grep 'BRIDGE FAULT' | tail -1)"
+else
+  record "A3 persistent-image tamper (cross-boot)" "Local" "G3" "MISS" "$(echo "$A3_LOG" | grep -E 'BOOT|^ok|REJECT' | tail -1)"
+fi
 
 echo "===== E1 results ====="
 cat "$CSV"
-echo
-echo "(A3 is an analytic result -- mechanism identical to A1/A2; not separately run)"
