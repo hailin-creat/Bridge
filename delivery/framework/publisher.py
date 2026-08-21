@@ -26,9 +26,9 @@ def canonical(obj):
 
 
 def build_submission(A: bytes, pid: str, ver: int, p_sk: bytes,
-                     broker_pk: bytes) -> bytes:
+                     broker_pk: bytes, t: int = None) -> bytes:
     S = canonical({"pid": pid, "H_A": sha256(A).hex(), "alg": "sha256",
-                   "t": int(time.time()), "ver": ver})
+                   "t": int(time.time()) if t is None else int(t), "ver": ver})
     sig = ed_sign(p_sk, S)
     k_u = os.urandom(32)
     aad = ("up|%s|%d" % (pid, ver)).encode()
@@ -49,11 +49,12 @@ def main():
     s.add_argument("--sk", required=True)
     s.add_argument("--broker-pk", required=True)
     s.add_argument("--out", required=True)
+    s.add_argument("--t", type=int, default=None, help=argparse.SUPPRESS)  # freeze test: stale timestamp
     a = ap.parse_args()
     p_sk = open(a.sk, "rb").read()
     b_pk = open(a.broker_pk, "rb").read()
     A = open(a.artifact, "rb").read()
-    open(a.out, "wb").write(build_submission(A, a.pid, a.ver, p_sk, b_pk))
+    open(a.out, "wb").write(build_submission(A, a.pid, a.ver, p_sk, b_pk, a.t))
     print("upstream submission -> %s" % a.out)
 
 

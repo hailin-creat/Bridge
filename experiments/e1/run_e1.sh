@@ -58,6 +58,20 @@ for c in "tampered-payload:hash-p" "rollback:version" "wrong-device:kroot" "insu
   fi
 done
 
+# ---- parity: freeze (stale timestamp) -- broker freshness window (Network, G1) ----
+cd "$DEL"; rm -rf var; mkdir var
+python3 framework/broker.py --var var init --n 3 --t 2 >/dev/null
+bash payload/build.sh >/dev/null
+python3 framework/publisher.py submit var/app_payload.elf --pid demo --ver 1 --t $(( $(date +%s) - 7200 )) \
+  --sk var/keys/publisher.sk --broker-pk var/keys/broker_x25519.pk --out var/upstream.bin >/dev/null
+FLOG=$(python3 framework/broker.py --var var accept --submission var/upstream.bin 2>&1 || true)
+cd "$ROOT"
+if echo "$FLOG" | grep -qi "timestamp"; then
+  record "parity:freeze(stale-timestamp)" "Network" "G1" "REJECT(caught)" "REJECT timestamp window"
+else
+  record "parity:freeze(stale-timestamp)" "Network" "G1" "MISS" "?"
+fi
+
 # ---- A3: persistent-image tamper (cross-boot). The accepting boot persists
 # installed.bin + sealed E_i + ctx; a later boot (BOOT_INSTALLED) loads it, re-derives
 # K_rt from E_i via PUF, and executes. A local attacker tampers installed.bin between
@@ -86,6 +100,44 @@ if echo "$A3_LOG" | grep -q "BRIDGE FAULT"; then
   record "A3 persistent-image tamper (cross-boot)" "Local" "G3" "FAULT(caught)" "$(echo "$A3_LOG" | grep 'BRIDGE FAULT' | tail -1)"
 else
   record "A3 persistent-image tamper (cross-boot)" "Local" "G3" "MISS" "$(echo "$A3_LOG" | grep -E 'BOOT|^ok|REJECT' | tail -1)"
+fi
+
+# ---- A5: live-ROP (return-address overwrite, NEUTRALIZED by the shadow stack).
+# Covers gaps 2 (backward-CFI through delivery) + 5 (live exploit). A vulnerable
+# delivered payload overflows its stack buffer into the saved LR. Both builds use
+# BridgePass (blocks + a deliverable .ledger); they differ ONLY in backward-CFI:
+# stub_shadow.c returns via the corrupted LR -> crash (no "ok"); shadow_restore.s
+# pops the shadow-saved legit LR -> neutralized ("ok"). ----
+cd "$DEL"; rm -rf var; mkdir var
+VRT="--target=armv7m-none-eabi -mcpu=cortex-m3 -O2 -ffreestanding -fno-exceptions -fno-rtti -DBRIDGE_TABLE_SIZE=256 -I $ROOT/runtime/lib"
+PASS=$ROOT/build/pass/BridgePass.so
+cmake -S $ROOT/runtime/pass -B $ROOT/build/pass -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null 2>&1; cmake --build $ROOT/build/pass >/dev/null 2>&1
+clang $VRT -nostdlib -fuse-ld=lld -T $ROOT/delivery/payload/payload_link.ld -fpass-plugin=$PASS \
+  $ROOT/experiments/e1/attacks/vuln_payload.c $ROOT/runtime/lib/semihost.c $ROOT/runtime/lib/hsiphash.c \
+  $ROOT/runtime/lib/ledger.c $ROOT/runtime/lib/fault.c $ROOT/experiments/e1/attacks/stub_shadow.c -o var/vuln_base.elf 2>/dev/null
+clang $VRT -nostdlib -fuse-ld=lld -T $ROOT/delivery/payload/payload_link.ld -fpass-plugin=$PASS \
+  $ROOT/experiments/e1/attacks/vuln_payload.c $ROOT/runtime/lib/semihost.c $ROOT/runtime/lib/hsiphash.c \
+  $ROOT/runtime/lib/ledger.c $ROOT/runtime/lib/fault.c $ROOT/runtime/lib/shadow_restore.s -o var/vuln_inst.elf 2>/dev/null
+bash device/build.sh >/dev/null 2>&1
+python3 framework/broker.py --var var init --n 3 --t 2 >/dev/null
+run_vuln(){  # $1=elf -> VULN_OUT (qemu stdout)
+  rm -f var/state.bin var/reg_*.bin var/delivery_*.bin var/installed.bin var/inst_*.bin
+  python3 framework/publisher.py submit "$1" --pid vuln --ver 1 --sk var/keys/publisher.sk \
+    --broker-pk var/keys/broker_x25519.pk --out var/up.bin >/dev/null 2>&1
+  python3 framework/broker.py --var var accept --submission var/up.bin >/dev/null 2>&1
+  timeout 60 $QEMU -kernel var/fw.elf > var/reg.log 2>&1 || true
+  ID=$(ls var/reg_*.bin 2>/dev/null | head -1 | sed 's|.*reg_||; s|\.bin||')
+  python3 framework/broker.py --var var register --reg-file var/reg_$ID.bin >/dev/null 2>&1
+  python3 framework/broker.py --var var deliver --pid vuln --ver 1 --id "$ID" >/dev/null 2>&1
+  VULN_OUT=$(timeout 30 $QEMU -kernel var/fw.elf 2>&1 || true)
+}
+run_vuln var/vuln_base.elf; BASE_OK=$(echo "$VULN_OUT" | grep -c "^ok")
+run_vuln var/vuln_inst.elf; INST_OK=$(echo "$VULN_OUT" | grep -c "^ok")
+cd "$ROOT"
+if [ "$INST_OK" -ge 1 ] && [ "$BASE_OK" -eq 0 ]; then
+  record "A5 live-ROP (return-address overwrite)" "Runtime" "G4" "NEUTRALIZED" "with shadow: ok (returns to legit LR); without (stub): crash/hijack"
+else
+  record "A5 live-ROP (return-address overwrite)" "Runtime" "G4" "MISS" "base_ok=$BASE_OK inst_ok=$INST_OK"
 fi
 
 echo "===== E1 results ====="
