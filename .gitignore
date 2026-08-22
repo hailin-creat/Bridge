@@ -9,3 +9,4 @@ performance/benchmarks/coremark/
 delivery/device/test/mc_vectors.bin
 __pycache__/
 *.pyc
+docs/
