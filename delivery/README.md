@@ -1,104 +1,121 @@
-# BRIDGE 交付框架（端到端安全软件交付）
+# BRIDGE delivery framework (end-to-end secure software delivery)
 
-BRIDGE 的核心增量：**运行时保护策略（账本 L_i）不是构建期静态产物，而是交付
-语义的一部分**——由交付绑定密钥派生并提交进签名清单，使溯源、设备绑定、运行时
-策略三者共同约束同一个最终执行对象。三实体：Publisher（发布方）、Broker
-（交付代理）、Device（设备，QEMU lm3s6965evb 裸机固件）。
+BRIDGE's core contribution: **the runtime protection policy (the ledger L_i) is not a
+static build-time artifact, but part of the delivery semantics** — derived from the
+delivery binding key and committed into the signed manifest, so that provenance,
+device binding, and runtime policy jointly constrain the same final execution
+object. Three entities: Publisher, Broker (delivery agent), and Device (QEMU
+lm3s6965evb bare-metal firmware).
 
-设计规格：`docs/superpowers/specs/2026-08-20-bridge-delivery-framework-design.md`
+Design spec: `docs/superpowers/specs/2026-08-20-bridge-delivery-framework-design.md`
 
-## 运行
+## Running
 
 ```bash
-bash delivery/scripts/demo.sh            # 正向链路（发布→交付→设备验收→执行）
-bash delivery/scripts/demo.sh negative   # + 5 个负面用例（全部预期 REJECT）
+bash delivery/scripts/demo.sh            # forward path (publish → deliver → device acceptance → execute)
+bash delivery/scripts/demo.sh negative   # + 5 negative cases (all expected to REJECT)
 ```
 
-设备固件经 semihosting 文件 I/O 与 Broker 交互（`delivery/var/` 即交付通道），
-QEMU 在 `delivery/` 目录下运行。
+The device firmware interacts with the Broker via semihosting file I/O
+(`delivery/var/` is the delivery channel); QEMU runs under the `delivery/`
+directory.
 
-## 四阶段
+## Four stages
 
-1. **可信输入**：Publisher 对制品 A 签溯源声明 σ_P，混合加密上传（一次性
-   k_u + Broker X25519 公钥封装 + ChaCha20-Poly1305）；Broker 验身份/签名/
-   摘要/新鲜度（版本严格递增）→ 唯一溯源锚点 U。
-2. **设备注册**：固件内完成——软件模拟 PUF（HMAC + 有界噪声）→ 3× 重复码
-   模糊提取器 → SK_i；X25519 密钥对；私钥 sk_i 用 SK_i 封存；注册
-   (id_i, pk_i, C_i) 写 `var/reg_<id>.bin`，本地状态写 `var/state.bin`。
-3. **交付构造**：Broker 生成 K_root → HKDF 派生 K_rt（账本 PRF 密钥，16B）与
-   K_enc（负载加密，32B）；`gen_ledger.py --key K_rt --out` 生成设备专属账本
-   L_i；E_i = X25519 封装 K_root；**承诺式绑定**：M 提交 H(U)/H(P)/H(L_i)/
-   H(E_i) 四哈希，σ_B = delivery 角色 Ed25519 签名；(P, L_i, M, σ_B) 用 K_enc
-   加密为 W_i → 交付对象 T_i = (E_i, W_i)。
-4. **设备恢复与统一验收**（固件内）：PUF 恢复 SK_i → 解封 sk_i → 解 K_root →
-   解密 W_i → 验 σ_B、header/Π 交叉核对、**版本单调**（last_ver 与 sk_i 同用
-   SK_i 封存 → 真防回滚）、逐项验 H(P)/H(E_i)/H(L_i) 及账本元数据 → 安装
-   （P→0x20000000、L_i→M.L_VMA，先搬 P 跳过账本区、后写账本）→
-   `bx 0x20000001` 跳转执行 P。
+1. **Trusted input**: the Publisher signs a provenance statement σ_P over artifact A
+   and uploads it via hybrid encryption (a one-time k_u + Broker X25519 public-key
+   encapsulation + ChaCha20-Poly1305); the Broker verifies identity/signature/
+   digest/freshness (strictly increasing version) → unique provenance anchor U.
+2. **Device enrollment**: performed inside the firmware — software-simulated PUF
+   (HMAC + bounded noise) → 3× repetition-code fuzzy extractor → SK_i; an X25519
+   key pair; the private key sk_i is sealed with SK_i; the enrollment
+   (id_i, pk_i, C_i) is written to `var/reg_<id>.bin`, and local state is written to
+   `var/state.bin`.
+3. **Delivery construction**: the Broker generates K_root → HKDF derives K_rt
+   (ledger PRF key, 16B) and K_enc (payload encryption, 32B);
+   `gen_ledger.py --key K_rt --out` generates the device-specific ledger L_i;
+   E_i = X25519 encapsulation of K_root; **commitment-based binding**: M commits the
+   four hashes H(U)/H(P)/H(L_i)/H(E_i), σ_B = Ed25519 signature under the delivery
+   role; (P, L_i, M, σ_B) is encrypted with K_enc into W_i → delivery object
+   T_i = (E_i, W_i).
+4. **Device recovery and unified acceptance** (inside the firmware): the PUF recovers
+   SK_i → unseal sk_i → decrypt K_root → decrypt W_i → verify σ_B, cross-check
+   header/Π, **version monotonicity** (last_ver is sealed together with sk_i under
+   SK_i → genuine anti-rollback), verify H(P)/H(E_i)/H(L_i) item by item plus the
+   ledger metadata → install (P→0x20000000, L_i→M.L_VMA, first copy P skipping the
+   ledger region, then write the ledger) → `bx 0x20000001` jumps to execute P.
 
-## 信任模型
+## Trust model
 
-- root 角色：**t-of-n Ed25519 多签**（n=3, t=2）。RoleManifest 由任意 t 把
-  root 私钥独立签名，设备预置 n 把 root 公钥并亲自验证 ≥t 个有效签名后信任
-  delivery 公钥。术语诚实称为"多签"而非"阈值签名"。
-- delivery 角色：Ed25519 单签 σ_B。
-- 设备绑定：软件模拟 PUF + 模糊提取器（部署时为物理 PUF）。
-- targets/snapshot/timestamp 三角色为架构占位（论文说明）。
+- root role: **t-of-n Ed25519 multi-signature** (n=3, t=2). The RoleManifest is
+  signed independently by any t root private keys; the device preinstalls the n root
+  public keys and itself verifies ≥t valid signatures before trusting the delivery
+  public key. The term is honestly called "multi-signature" rather than "threshold
+  signature".
+- delivery role: Ed25519 single signature σ_B.
+- Device binding: software-simulated PUF + fuzzy extractor (a physical PUF at
+  deployment time).
+- The targets/snapshot/timestamp three roles are architectural placeholders
+  (explained in the paper).
 
-## 密码学（Python cryptography ↔ 设备侧 C 逐字节互操作）
+## Cryptography (Python cryptography ↔ device-side C, byte-for-byte interop)
 
-| 用途 | Python | 设备侧 |
+| Use | Python | Device side |
 |---|---|---|
-| 签名/验签 | Ed25519（RFC 8032） | Monocypher `crypto_eddsa_check_equation` + 自写 SHA-512 + mod-L 挑战（`ed_rfc8032.c`） |
-| 密钥封装 | X25519 + HKDF + AEAD | Monocypher `crypto_x25519` + 自写 HKDF-SHA256 |
-| 对称加密 | ChaCha20-Poly1305（IETF 96-bit） | Monocypher `crypto_aead_init_ietf` 封装（`aead_ietf.c`） |
-| 摘要/HKDF | hashlib / HKDF | 自写 SHA-256/HMAC-SHA256/HKDF-SHA256（RFC KAT 验证） |
-| 模糊提取器 | — | 3× 位级重复码 + HKDF（`puf.c`/`fe.c`，宿主噪声容错测试） |
+| Signing/verification | Ed25519 (RFC 8032) | Monocypher `crypto_eddsa_check_equation` + self-written SHA-512 + mod-L challenge (`ed_rfc8032.c`) |
+| Key encapsulation | X25519 + HKDF + AEAD | Monocypher `crypto_x25519` + self-written HKDF-SHA256 |
+| Symmetric encryption | ChaCha20-Poly1305 (IETF 96-bit) | Monocypher `crypto_aead_init_ietf` wrapper (`aead_ietf.c`) |
+| Digest/HKDF | hashlib / HKDF | self-written SHA-256/HMAC-SHA256/HKDF-SHA256 (RFC KAT verified) |
+| Fuzzy extractor | — | 3× bit-level repetition code + HKDF (`puf.c`/`fe.c`, host noise-tolerance tests) |
 
-## 目录
+## Directory layout
 
 ```
 delivery/
   framework/ bridge_crypto.py  roles.py  publisher.py  broker.py  registry.py
-  device/    固件（fw_main.c 验收流 + crypto/ 通用密码学 + identity/ PUF-FE）
-  payload/   交付负载 P 构建（入口 stub + 固定布局 + 平坦镜像）
-  test/      Python 侧单测 + 设备侧 C 宿主 KAT/互操作测试
+  device/    firmware (fw_main.c acceptance flow + crypto/ common cryptography + identity/ PUF-FE)
+  payload/   delivery payload P construction (entry stub + fixed layout + flat image)
+  test/      Python-side unit tests + device-side C host KAT/interop tests
   scripts/   demo.sh
-  var/       演示产物（key/清单/交付对象/设备状态）
+  var/       demo artifacts (key/manifest/delivery object/device state)
 ```
 
-## 测试
+## Tests
 
 ```bash
 python3 delivery/test/test_gen_ledger_key.py    # gen_ledger --key/--out
 python3 delivery/test/test_bridge_crypto.py     # HKDF/X25519/Ed25519/AEAD KAT
-python3 delivery/test/test_roles.py             # 多签 RoleManifest
-python3 delivery/test/test_publisher.py         # 上游提交往返
-python3 delivery/test/test_broker.py            # Broker 全链路（Python 侧设备模拟）
+python3 delivery/test/test_roles.py             # multi-sig RoleManifest
+python3 delivery/test/test_publisher.py         # upstream submission round-trip
+python3 delivery/test/test_broker.py            # full Broker pipeline (Python-side device simulation)
 clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c delivery/device/crypto/sha256.c \
   delivery/device/crypto/hmac_sha256.c delivery/device/crypto/hkdf.c && /tmp/tc     # SHA-256/HMAC/HKDF KAT
 clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/identity/puf.c \
   delivery/device/identity/fe.c delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c \
-  delivery/device/crypto/hkdf.c && /tmp/tf                                    # PUF+FE 噪声容错
+  delivery/device/crypto/hkdf.c && /tmp/tf                                    # PUF+FE noise tolerance
 python3 delivery/device/test/gen_mc_vectors.py && clang -O2 -o /tmp/tm \
   delivery/device/test/test_mc.c delivery/device/crypto/aead_ietf.c delivery/device/crypto/ed_rfc8032.c \
-  delivery/device/crypto/sha512.c delivery/device/crypto/monocypher.c && /tmp/tm     # 跨实现互操作
+  delivery/device/crypto/sha512.c delivery/device/crypto/monocypher.c && /tmp/tm     # cross-implementation interop
 ```
 
-## 负面用例（demo.sh negative）
+## Negative cases (demo.sh negative)
 
-| 用例 | 攻击 | 检测点 |
+| Case | Attack | Detection point |
 |---|---|---|
-| N1 | 交付对象中 P 被篡改 | H(P) 校验 → REJECT hash-p |
-| N2 | 重放旧版本交付对象 | 版本单调 → REJECT version |
-| N3 | 交付对象交给错误设备 | K_root 解不开 → REJECT kroot |
-| N4 | RoleManifest 仅 t-1 份有效签名 | 启动多签验证 → REJECT role-manifest-sigs |
-| N5 | 伪造 σ_B | Ed25519 验签 → REJECT bad-sig |
+| N1 | P in the delivery object is tampered with | H(P) check → REJECT hash-p |
+| N2 | Replay an old-version delivery object | version monotonicity → REJECT version |
+| N3 | Delivery object delivered to the wrong device | K_root cannot be decrypted → REJECT kroot |
+| N4 | RoleManifest has only t-1 valid signatures | startup multi-sig verification → REJECT role-manifest-sigs |
+| N5 | Forged σ_B | Ed25519 signature verification → REJECT bad-sig |
 
-## 原型假设与范围外
+## Prototype assumptions and out of scope
 
-- 设备状态经 semihosting 文件持久化（QEMU RAM 不跨运行）；真实部署在 flash/OTP。
-- D（器件主秘密）由编译期种子派生（无 RNG 的演示用）；部署时来自物理 PUF 注册。
-- targets/snapshot/timestamp 元数据链、密钥轮换演示、网络通道、多设备并发为
-  范围外（架构占位，论文说明）。
-- 设备固件为可信验收器（不编译 BridgePass）；交付负载 P 编译 BridgePass。
+- Device state is persisted via semihosting files (QEMU RAM does not persist across
+  runs); in a real deployment it lives in flash/OTP.
+- D (the device master secret) is derived from a compile-time seed (for the demo,
+  which has no RNG); at deployment it comes from physical PUF enrollment.
+- The targets/snapshot/timestamp metadata chain, key-rotation demo, network channel,
+  and multi-device concurrency are out of scope (architectural placeholders, explained
+  in the paper).
+- The device firmware is a trusted verifier (it does not compile BridgePass); the
+  delivery payload P compiles BridgePass.

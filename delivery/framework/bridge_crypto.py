@@ -1,7 +1,7 @@
-"""BRIDGE 交付框架密码层（Python 侧，基于 cryptography）。
+"""BRIDGE delivery framework crypto layer (Python side, based on cryptography).
 
-所有接口 bytes 进 bytes 出；设备侧 C 实现（Monocypher + 自写 HKDF）必须与
-本模块的字节序、HKDF salt/info 串、AEAD 构造逐字节一致（见 docs 规格）。
+All interfaces are bytes-in / bytes-out; the device-side C implementation (Monocypher + hand-written HKDF) must be
+byte-for-byte identical to this module's byte order, HKDF salt/info strings, and AEAD construction (see docs spec).
 """
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -61,7 +61,7 @@ def x25519_shared(sk, pk):
 
 
 def seal(k_pub, msg, aad):
-    """X25519 临时封装：eph_pk(32) || AEAD_{K_ecdh}(msg)；K_ecdh = HKDF(shared)."""
+    """X25519 ephemeral sealing: eph_pk(32) || AEAD_{K_ecdh}(msg); K_ecdh = HKDF(shared)."""
     esk = X25519PrivateKey.generate()
     shared = esk.exchange(X25519PublicKey.from_public_bytes(k_pub))
     key = hkdf(shared, salt=b"BRIDGE-ecdh-v1", info=aad, length=32)
@@ -76,5 +76,5 @@ def open_seal(k_sk, blob, aad):
 
 
 def ctx(id_i, pid, ver):
-    """交付上下文串：设备/程序/版本绑定（HKDF info 与 AEAD aad 共用）。"""
+    """Delivery context string: device / program / version binding (shared by HKDF info and AEAD aad)."""
     return f"{id_i}|{pid}|{ver}".encode()

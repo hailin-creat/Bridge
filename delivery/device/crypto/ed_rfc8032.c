@@ -3,7 +3,7 @@
 #include "monocypher.h"
 #include <string.h>
 
-/* Ed25519 群阶 L = 2^252 + 27742317777372353535851937790883648493（LE 64 位肢） */
+/* Ed25519 group order L = 2^252 + 27742317777372353535851937790883648493 (LE 64-bit limbs) */
 static const uint64_t L[4] = {0x5812631a5cf5d3edULL, 0x14def9dea2f79cd6ULL,
                               0x0000000000000000ULL, 0x1000000000000000ULL};
 
@@ -24,12 +24,12 @@ static void sub_L(uint64_t a[4]){
     }
 }
 
-/* h（64B，LE 512 位整数）mod L → 32B LE。逐位长除法：
- * 每次移位后 r < 2L，最多减一次 L；r 恒 < 2^254，4 肢不溢出。
+/* h (64B, LE 512-bit integer) mod L -> 32B LE. Bit-by-bit long division:
+ * after each shift r < 2L, so L is subtracted at most once; r stays < 2^254, the 4 limbs never overflow.
  *
- * noinline 是必需的：clang-18 对 armv7m 在 -O2 内联本函数后，
- * 调用方把已被内联代码复用的 r4 当作 hl 指针传入 crypto_eddsa_check_equation
- * （寄存器分配 use-after-clobber，QEMU M3 上实测验证失败）。 */
+ * noinline is required: after clang-18 inlines this function for armv7m at -O2,
+ * the caller passes r4, already reused by the inlined code, as the hl pointer
+ * into crypto_eddsa_check_equation (register-allocation use-after-clobber; verification fails on QEMU M3). */
 __attribute__((noinline))
 static void mod_L(const uint8_t h[64], uint8_t out[32]){
     uint64_t r[4] = {0, 0, 0, 0};
@@ -55,7 +55,7 @@ uint8_t g_dbg_hl[32];
 __attribute__((noinline))
 int ed25519_rfc8032_check(const uint8_t *sig, const uint8_t *pk,
                           const uint8_t *msg, size_t len){
-    uint8_t buf[32 + 32 + 512], h[64], hl[32];   /* 固定缓冲（M ≤ 512B） */
+    uint8_t buf[32 + 32 + 512], h[64], hl[32];   /* fixed buffer (M ≤ 512B) */
     memcpy(g_dbg_in, sig, 8);
     memcpy(g_dbg_in + 8, pk, 8);
     memcpy(g_dbg_in + 16, msg, 8);
@@ -65,9 +65,9 @@ int ed25519_rfc8032_check(const uint8_t *sig, const uint8_t *pk,
     memcpy(buf + pos, msg, len);                       /* M */
     sha512(buf, 64 + len, h);
     memcpy(g_dbg_h, h, 16);
-    mod_L(h, hl);                                      /* h mod L（LE） */
+    mod_L(h, hl);                                      /* h mod L (LE) */
     memcpy(g_dbg_hl, hl, 32);
-    /* TEMP: volatile 函数指针间接调用（绕过可能的直接调用误编译） */
+    /* TEMP: volatile function pointer indirect call (workaround for possible direct-call miscompilation) */
     int (*volatile fp)(const uint8_t *, const uint8_t *, const uint8_t *) =
         crypto_eddsa_check_equation;
     return fp(sig, pk, hl) == 0;

@@ -7,8 +7,8 @@ void puf_read(const uint8_t D[32], const uint8_t C[16], uint32_t counter,
               uint8_t R[96]){
     uint8_t ideal[32], msg[57], nz[32];
     int i, j, b;
-    hmac_sha256(D, 32, C, 16, ideal);                   /* 理想响应 32B */
-    memset(R, 0, 96);                                   /* 3× 位级重复码编码 */
+    hmac_sha256(D, 32, C, 16, ideal);                   /* ideal response, 32B */
+    memset(R, 0, 96);                                   /* 3x bit-level repetition-code encoding */
     for (i = 0; i < 32; i++)
         for (b = 0; b < 8; b++){
             int k = i * 8 + b;
@@ -18,7 +18,7 @@ void puf_read(const uint8_t D[32], const uint8_t C[16], uint32_t counter,
                     R[pos >> 3] |= (uint8_t)(1u << (pos & 7));
                 }
         }
-    memcpy(msg, D, 32);                                 /* 有界噪声：≤2 位 */
+    memcpy(msg, D, 32);                                 /* bounded noise: <=2 bits */
     memcpy(msg + 32, "noise", 5);
     memcpy(msg + 37, C, 16);
     msg[53] = (uint8_t)(counter & 0xff);

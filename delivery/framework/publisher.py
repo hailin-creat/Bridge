@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""BRIDGE Publisher：阶段一上游提交（溯源声明 + Ed25519 签名 + 混合加密）。
+"""BRIDGE Publisher: phase-one upstream submission (provenance declaration + Ed25519 signature + hybrid encryption).
 
-上游格式（Broker 侧 broker.py 按此解析）：
+Upstream format (parsed on the Broker side by broker.py):
   S   = canonical JSON {pid, H_A, alg:"sha256", t:unix, ver}
-  aad = "up|<pid>|<ver>"（明文放头部：解密前需要；上下文标签不泄密）
-  E_u = seal(broker_pk, k_u, aad)          # X25519 临时封装会话密钥
+  aad = "up|<pid>|<ver>" (plaintext placed in the header: needed before decryption; the context label leaks nothing)
+  E_u = seal(broker_pk, k_u, aad)          # X25519 ephemeral sealing of the session key
   C_u = AEAD_{k_u}(S ‖ σ_P ‖ A, aad="upstream")
   U_0 = U\x01 ‖ u16 len(aad) ‖ aad ‖ u32 len(E_u) ‖ E_u ‖ u32 len(C_u) ‖ C_u
 """

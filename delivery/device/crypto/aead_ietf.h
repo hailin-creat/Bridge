@@ -1,6 +1,6 @@
-/* Monocypher IETF ChaCha20-Poly1305（96-bit nonce）薄封装 —— 与 Python 侧
- * cryptography ChaCha20Poly1305 逐字节互操作（Monocypher 的公开一次性 API
- * crypto_aead_* 是 XChaCha 24B nonce 变体，故用增量 API 的 init_ietf）。 */
+/* Monocypher IETF ChaCha20-Poly1305 (96-bit nonce) thin wrapper -- byte-for-byte interoperable with the Python-side
+ * cryptography ChaCha20Poly1305 (Monocypher's public one-shot API
+ * crypto_aead_* is the XChaCha 24-byte nonce variant, so the incremental API's init_ietf is used). */
 #ifndef BRIDGE_AEAD_IETF_H
 #define BRIDGE_AEAD_IETF_H
 #include <stdint.h>

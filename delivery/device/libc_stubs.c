@@ -1,5 +1,6 @@
-/* 固件最小 libc 定义（-nostdlib；monocypher/argon2 与固件自身需要）。
- * 简单字节循环即可 —— 关键路径不经过这里（AEAD/哈希均为批量调用）。 */
+/* Minimal libc definitions for the firmware (-nostdlib; needed by monocypher/argon2
+ * and the firmware itself). Simple byte loops suffice -- the critical path does not go
+ * through here (AEAD/hashes are all bulk calls). */
 #include <stddef.h>
 
 void *memcpy(void *dst, const void *src, size_t n){

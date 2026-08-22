@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""生成 Monocypher 宿主互操作测试向量（Python cryptography 侧）。
-mc_vectors.bin 布局（全小端）：
+"""Generate Monocypher host interop test vectors (Python cryptography side).
+mc_vectors.bin layout (all little-endian):
   ask(32) apk(32) bsk(32) bpk(32) shared(32)
   epk(32) sig(64) u32 mlen msg(mlen)
   key(32) nonce(12) u32 ctlen ct(ctlen) u32 alen ad(alen)
-消息长度由文件给出 —— C 侧不硬编码任何字符串。"""
+Message length is given by the file — the C side hardcodes no strings."""
 import struct, sys, os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "framework"))

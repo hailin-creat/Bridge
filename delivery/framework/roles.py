@@ -1,9 +1,9 @@
-"""BRIDGE 信任模型：t-of-n Ed25519 多签 RoleManifest（root 角色）。
+"""BRIDGE trust model: t-of-n Ed25519 multisig RoleManifest (root role).
 
-root 角色由 n 把 Ed25519 公钥构成；RoleManifest 由任意 t 把独立签名；
-验证方（Broker 工具或设备固件）要求 ≥t 个来自不同 root 公钥的有效签名。
-术语诚实称为"多签"（multisig）而非"阈值签名"。固件侧验证逻辑与本模块
-的字节布局逐字节一致（见 docs 规格）。
+The root role is composed of n Ed25519 public keys; a RoleManifest is signed by any t independent signatures;
+the verifier (Broker tool or device firmware) requires ≥t valid signatures from distinct root public keys.
+It is honestly termed "multisig" rather than "threshold signature". The device-side verification logic and this module's
+byte layout are byte-for-byte identical (see docs spec).
 """
 import json
 import struct
@@ -30,7 +30,7 @@ def sign_manifest(manifest, root_sks, t):
 
 
 def verify_manifest(artifact, root_pks, t):
-    """校验 ≥t 个来自不同 root 公钥的有效签名；成功返回 delivery_pk。"""
+    """Verify ≥t valid signatures from distinct root public keys; return delivery_pk on success."""
     ml = len(ROLE_MAGIC)
     if artifact[:ml] != ROLE_MAGIC:
         raise ValueError("bad role manifest magic")

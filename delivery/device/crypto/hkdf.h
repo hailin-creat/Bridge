@@ -1,4 +1,4 @@
-/* BRIDGE 设备侧 HKDF-SHA256（RFC 5869，extract+expand）。 */
+/* BRIDGE device-side HKDF-SHA256 (RFC 5869, extract+expand). */
 #ifndef BRIDGE_HKDF_H
 #define BRIDGE_HKDF_H
 #include <stdint.h>

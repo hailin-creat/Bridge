@@ -1,7 +1,7 @@
-/* RFC 8032 Ed25519 验证（与 Python cryptography 互操作）。
- * Monocypher 4 的 crypto_eddsa_* 用 BLAKE2b 挑战哈希（NaCl 风格），与
- * RFC 8032（SHA-512(R‖A‖M)）不互通；本模块按 RFC 8032 计算挑战后调用
- * Monocypher 的 crypto_eddsa_check_equation 完成曲线方程验证。 */
+/* RFC 8032 Ed25519 verification (interoperable with Python cryptography).
+ * Monocypher 4's crypto_eddsa_* uses a BLAKE2b challenge hash (NaCl style),
+ * not interoperable with RFC 8032 (SHA-512(R||A||M)); this module computes the
+ * challenge per RFC 8032 then calls crypto_eddsa_check_equation for the curve equation. */
 #ifndef BRIDGE_ED_RFC8032_H
 #define BRIDGE_ED_RFC8032_H
 #include <stdint.h>

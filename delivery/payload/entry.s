@@ -1,6 +1,6 @@
-/* BRIDGE 交付负载 P 的入口 stub —— 位于 0x20000000（.text.entry 最先链接）。
- * 固件验收后 `bx 0x20000001` 跳入：置栈、清 bss、bridge_init、main。
- * main 经 semihost sh_exit 结束整个 QEMU 运行。 */
+/* Entry stub for BRIDGE delivery payload P — located at 0x20000000 (.text.entry linked first).
+ * After firmware acceptance, `bx 0x20000001` jumps in: set stack, clear bss, bridge_init, main.
+ * main ends the entire QEMU run via semihost sh_exit. */
 .syntax unified
 .cpu cortex-m3
 .thumb

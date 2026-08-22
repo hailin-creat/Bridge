@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task 3: root 多签 RoleManifest 测试。
+"""Task 3: root multi-sig RoleManifest test.
 Run: python3 delivery/test/test_roles.py"""
 import sys, os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
@@ -25,7 +25,7 @@ def test_one_sig_rejected():
     roots = make_roots()
     _, dpk = ed_keypair()
     m = role_manifest_bytes(dpk)
-    art = sign_manifest(m, [roots[0][0]], t=1)      # 只有 1 份签名
+    art = sign_manifest(m, [roots[0][0]], t=1)      # only 1 signature
     try:
         verify_manifest(art, [r[1] for r in roots], t=2)
         assert False, "1-of-3 signature must be rejected at t=2"
@@ -37,7 +37,7 @@ def test_same_key_twice_rejected():
     roots = make_roots()
     _, dpk = ed_keypair()
     m = role_manifest_bytes(dpk)
-    art = sign_manifest(m, [roots[0][0], roots[0][0]], t=2)   # 同一把签两次
+    art = sign_manifest(m, [roots[0][0], roots[0][0]], t=2)   # same key signs twice
     try:
         verify_manifest(art, [r[1] for r in roots], t=2)
         assert False, "duplicate signer must not count as 2"
@@ -50,7 +50,7 @@ def test_tampered_manifest_rejected():
     _, dpk = ed_keypair()
     m = role_manifest_bytes(dpk)
     art = bytearray(sign_manifest(m, [r[0] for r in roots], t=2))
-    art[10] ^= 1                                     # 篡改 manifest 字节
+    art[10] ^= 1                                     # tamper with manifest bytes
     try:
         verify_manifest(bytes(art), [r[1] for r in roots], t=2)
         assert False, "tampered manifest must fail verification"

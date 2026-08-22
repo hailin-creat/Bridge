@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task 4: Publisher 上游提交（自解密往返 + 字段校验）。
+"""Task 4: Publisher upstream submission (self-decrypt roundtrip + field checks).
 Run: python3 delivery/test/test_publisher.py"""
 import sys, os, struct, json, tempfile, shutil, subprocess
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))

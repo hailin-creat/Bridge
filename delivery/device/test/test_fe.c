@@ -1,5 +1,6 @@
-/* Task 7：PUF + FE 宿主测试 —— 核心断言：同 D/C 不同 counter 的两次读
- * （噪声不同）必须提取出相同的 SK；不同挑战必须提取出不同 SK。
+/* Task 7: PUF + FE host test — core assertion: two reads with the same D/C but
+ * different counters (different noise) must extract the same SK; different
+ * challenges must extract different SKs.
  * clang -O2 -o /tmp/tf delivery/device/test/test_fe.c delivery/device/identity/puf.c \
  *   delivery/device/identity/fe.c delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c \
  *   delivery/device/crypto/hkdf.c && /tmp/tf */
@@ -28,7 +29,7 @@ int main(void){
         printf("FAIL: FE not stable under noise\n");
         return 1;
     }
-    C[0] ^= 0xff;                                        /* 不同挑战 */
+    C[0] ^= 0xff;                                        /* different challenge */
     puf_read(D, C, 3, R3);
     fe_extract(R3, salt, SK3);
     if (!memcmp(SK1, SK3, 32)){

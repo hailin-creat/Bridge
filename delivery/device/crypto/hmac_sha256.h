@@ -1,4 +1,4 @@
-/* BRIDGE 设备侧 HMAC-SHA256（RFC 2104/4231）。 */
+/* BRIDGE device-side HMAC-SHA256 (RFC 2104/4231). */
 #ifndef BRIDGE_HMAC_SHA256_H
 #define BRIDGE_HMAC_SHA256_H
 #include <stdint.h>

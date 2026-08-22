@@ -1,9 +1,9 @@
-/* BRIDGE 交付负载 P 的链接脚本：全部在 RAM 0x20000000..0x2000BFFF（48K），
- * 无向量表（固件拥有 0x0 flash 的向量）。
- *   P 镜像（llvm-objcopy -O binary）从 0x20000000 平铺，入口 app_entry 在首字节；
- *   .ledger 紧跟 .data（紧凑 → 镜像 ~15K，交付对象可整体装入 P 区暂存）；
- *   账本安装地址 __ledger_vma__ 由 Broker 读取并写进签名清单 M（L_VMA 字段），
- *   固件按 M.L_VMA 安装 L_i —— 地址经 σ_B 认证。 */
+/* Linker script for BRIDGE delivery payload P: everything in RAM 0x20000000..0x2000BFFF (48K),
+ * no vector table (the firmware owns the vector at flash 0x0).
+ *   The P image (llvm-objcopy -O binary) is laid flat from 0x20000000, entry app_entry at the first byte;
+ *   .ledger follows .data (compact -> ~15K image, the delivery object can be staged entirely in the P region);
+ *   the ledger install address __ledger_vma__ is read by the Broker and written into the signed manifest M (L_VMA field),
+ *   the firmware installs L_i at M.L_VMA — the address is authenticated by σ_B. */
 ENTRY(app_entry)
 MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 48K }
 _estack = 0x2000C000;

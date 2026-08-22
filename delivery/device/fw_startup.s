@@ -1,5 +1,6 @@
-/* BRIDGE 设备验收固件启动：向量表 + Reset_Handler（清 bss → fw_main → 挂起）。
- * fw_main 完成注册/验收；验收成功后 bx 跳入交付负载 P，不再返回。 */
+/* BRIDGE device acceptance firmware startup: vector table + Reset_Handler (clear bss
+ * -> fw_main -> hang). fw_main performs register/accept; on acceptance it bx-jumps
+ * into the delivery payload P and does not return. */
 .syntax unified
 .cpu cortex-m3
 .thumb

@@ -1,6 +1,6 @@
-/* Freestanding string.h 桩（固件 -nostdlib；定义见编译器内建或 libc 缺失时
- * 由 -fno-builtin 调用的符号 —— 本固件用 memcpy/memcmp/memset/strlen，
- * 由 clang 在 -O2 下内建展开为内联代码）。 */
+/* Freestanding string.h stubs (firmware -nostdlib; declares the symbols that the
+ * compiler builtins or -fno-builtin call when libc is missing -- this firmware uses
+ * memcpy/memcmp/memset/strlen, which clang expands to inline code under -O2). */
 #ifndef BRIDGE_FW_STRING_H
 #define BRIDGE_FW_STRING_H
 #include <stddef.h>

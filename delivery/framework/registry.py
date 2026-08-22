@@ -1,4 +1,4 @@
-"""BRIDGE Broker 侧持久状态：设备注册表 + 上游库（JSON 文件）。"""
+"""BRIDGE Broker-side persistent state: device registry + upstream store (JSON files)."""
 import json
 import os
 

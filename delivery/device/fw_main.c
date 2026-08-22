@@ -1,15 +1,19 @@
-/* BRIDGE 设备验收固件（QEMU lm3s6965evb 裸机）。
+/* BRIDGE device acceptance firmware (QEMU lm3s6965evb bare metal).
  *
- * 启动：验证 RoleManifest（t-of-n Ed25519 多签，n 把 root 公钥与清单经
- * semihosting 文件预置）→ 信任 delivery 公钥。
- * 无状态文件 → 注册模式：软件模拟 PUF + 模糊提取器建立 SK_i，生成 X25519
- * 密钥对（私钥用 SK_i 封存），写状态与注册文件。
- * 有状态文件 → 验收模式：PUF 恢复 SK_i → 解封 sk_i → 解 K_root（X25519 ECDH）
- * → 解密 W_i → 验 σ_B、交叉核对、版本单调、逐项验 H(P)/H(E_i)/H(L_i)
- * → 安装（P→0x20000000、L_i→M.L_VMA）→ bx 0x20000001 跳转执行 P。
+ * Startup: verify the RoleManifest (t-of-n Ed25519 multisignature; the n root public
+ * keys and the manifest are pre-provisioned via semihosting files) -> trust the
+ * delivery public key.
+ * No state file -> register mode: software-simulated PUF + fuzzy extractor establish
+ * SK_i, generate an X25519 key pair (private key sealed under SK_i), write the state
+ * and registration files.
+ * State file present -> accept mode: PUF recovers SK_i -> unseal sk_i -> recover
+ * K_root (X25519 ECDH) -> decrypt W_i -> verify σ_B, cross-check, monotonic version,
+ * and per-item verify H(P)/H(E_i)/H(L_i) -> install (P->0x20000000, L_i->M.L_VMA)
+ * -> bx 0x20000001 jump to execute P.
  *
- * 交付对象 T_i 整体读入 P 区（0x20000000，≤48K）作暂存 —— P 镜像紧凑
- * （~5K）+ 账本（~3K），单次 AEAD 解密原地进行，验证通过后再 memmove 安装。
+ * The delivery object T_i is read entirely into the P region (0x20000000, <=48K) as a
+ * staging area -- the P image is compact (~5K) + ledger (~3K); a single AEAD decrypt
+ * is done in place, and after verification passes it is memmove'd into place.
  */
 #include "crypto/monocypher.h"
 #include "crypto/sha256.h"
@@ -38,14 +42,14 @@
 #endif
 static const uint8_t ZERO12[12] = {0};
 
-/* ---- 输出 ---- */
+/* ---- output ---- */
 static void p(const char *s){ sh_write0(s); }
 static void hex_str(const uint8_t *b, int n, char *out){
     static const char h[] = "0123456789abcdef";
     for (int i = 0; i < n; i++){ out[2 * i] = h[b[i] >> 4]; out[2 * i + 1] = h[b[i] & 15]; }
     out[2 * n] = 0;
 }
-static int hex_dec(const char *s, int n, uint8_t *out){   /* n = 字节数（hex 2n） */
+static int hex_dec(const char *s, int n, uint8_t *out){   /* n = byte count (2n hex chars) */
     static const char h[] = "0123456789abcdef";
     for (int i = 0; i < n; i++){
         int hi = -1, lo = -1;
@@ -59,14 +63,14 @@ static int hex_dec(const char *s, int n, uint8_t *out){   /* n = 字节数（hex
     return 0;
 }
 
-/* ---- semihosting 文件辅助 ---- */
+/* ---- semihosting file helpers ---- */
 static uint32_t f_read_all(const char *path, uint8_t *buf, uint32_t cap){
     int fd = sh_open(path, 1);                  /* "rb" */
     if (fd < 0) return 0;
     uint32_t n = 0;
     while (n < cap){
-        uint32_t left = sh_read(fd, buf + n, cap - n);  /* 未读字节数 */
-        if (left == cap - n) break;             /* 无进展（EOF） */
+        uint32_t left = sh_read(fd, buf + n, cap - n);  /* bytes still unread */
+        if (left == cap - n) break;             /* no progress (EOF) */
         n += (cap - n) - left;
         if (left == 0) break;
     }
@@ -76,15 +80,15 @@ static uint32_t f_read_all(const char *path, uint8_t *buf, uint32_t cap){
 static void f_write_all(const char *path, const uint8_t *buf, uint32_t n){
     int fd = sh_open(path, 5);                  /* "wb" */
     if (fd < 0) return;
-    sh_write(fd, buf, n);                       /* 原型：一次写完（QEMU 文件无短写） */
+    sh_write(fd, buf, n);                       /* prototype: single complete write (QEMU files have no short writes) */
     sh_close(fd);
 }
 
-/* ---- 小端读写 ---- */
+/* ---- little-endian read/write ---- */
 static uint32_t rd32(const uint8_t *b){ return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24); }
 static void wr32(uint8_t *b, uint32_t v){ b[0] = v; b[1] = v >> 8; b[2] = v >> 16; b[3] = v >> 24; }
 
-/* ---- 极简 JSON 字段提取（M 为 canonical JSON：键排序、无空格） ---- */
+/* ---- minimal JSON field extraction (M is canonical JSON: sorted keys, no spaces) ---- */
 static int json_get_str(const uint8_t *m, size_t len, const char *key, char *out, size_t cap){
     size_t klen = strlen(key);
     for (size_t i = 0; i + klen + 4 <= len; i++){
@@ -98,7 +102,7 @@ static int json_get_str(const uint8_t *m, size_t len, const char *key, char *out
                 if (n < cap){ memcpy(out, m + s, n); out[n] = 0; }
                 return 0;
             }
-            return 1;                           /* 数字字段 */
+            return 1;                           /* numeric field */
         }
     }
     return -1;
@@ -120,7 +124,7 @@ static int json_get_u32(const uint8_t *m, size_t len, const char *key, uint32_t 
     return -1;
 }
 
-/* ---- 启动信任根：RoleManifest t-of-n 多签 ---- */
+/* ---- boot trust root: RoleManifest t-of-n multisignature ---- */
 static uint8_t g_delivery_pk[32];
 
 static int boot_trust(void){
@@ -162,12 +166,13 @@ static int boot_trust(void){
     return 0;
 }
 
-/* ---- 状态文件 ----
+/* ---- state file ----
  * S\x01 ‖ u32 32 D ‖ u32 16 C_i ‖ u32 8 h_i ‖ u32 48 s_i ‖ u32 20 lastver_ct ‖ u32 4 noise_ctr */
 static uint8_t g_D[32], g_C[16], g_h[8], g_s[48], g_lv[20];
 static uint32_t g_ctr;
-/* 账本暂存：解压 P_cz 会覆写整个 P 区（APP_BASE..），L 必须先暂存到设备 .bss
- * （P 区外）以免丢失。table 256 → L ≤ 24+256*12=3096B。 */
+/* Ledger staging: decompressing P_cz overwrites the entire P region (APP_BASE..),
+ * so L must first be stashed in the device .bss (outside the P region) to avoid loss.
+ * table 256 -> L <= 24+256*12=3096B. */
 static uint8_t g_Lbuf[24 + 256 * 12];
 /* A3 persistent-image: E_i (sealed K_root) + ctx live in the T buffer at APP_BASE,
  * which decompression overwrites -- stash them before decompress, then persist
@@ -203,9 +208,9 @@ static void state_save(void){
     f_write_all("var/state.bin", st, pos);
 }
 
-/* ---- 注册模式 ---- */
+/* ---- register mode ---- */
 static void do_register(void){
-    /* D = SHA256(种子串 ‖ DEVICE_ID) —— 软件模拟 PUF 的器件主秘密 */
+    /* D = SHA256(seed string ‖ DEVICE_ID) -- the software-simulated PUF device master secret */
     char seed[64];
     {
         static const char pre[] = "BRIDGE-device-master-demo-v1";
@@ -271,7 +276,7 @@ static void do_register(void){
     sh_exit(0);
 }
 
-/* ---- 验收模式 ---- */
+/* ---- accept mode ---- */
 static void reject(const char *why){
     p("REJECT ");
     p(why);
@@ -309,7 +314,7 @@ static void do_accept(void){
         sha256(pk_i, 32, ih);
         hex_str(ih, 16, id_hex);
     }
-    /* PUF 恢复（下一次噪声计数）→ SK_i → 解封 sk_i */
+    /* PUF recovery (next noise counter) -> SK_i -> unseal sk_i */
     uint8_t R[96], SK[32];
     puf_read(g_D, g_C, g_ctr + 1, R);
     fe_extract(R, g_h, SK);
@@ -322,10 +327,10 @@ static void do_accept(void){
     if (!aead_ietf_unlock(sk2, g_s + 32, K_seal, ZERO12, NULL, 0, g_s, 32)
         || memcmp(sk2, sk_i, 32) != 0) reject("unseal");
 
-    /* 读交付对象 → P 区暂存 */
+    /* read the delivery object -> stage in the P region */
     char dpath[64];
     {
-        static const char pre[] = "var/delivery_";   /* 13 字符 */
+        static const char pre[] = "var/delivery_";   /* 13 chars */
         memcpy(dpath, pre, 13);
         memcpy(dpath + 13, id_hex, 16);
         memcpy(dpath + 29, ".bin", 5);
@@ -344,7 +349,7 @@ static void do_accept(void){
     if (tlen < pos + lenW) reject("delivery-hdr");
     const uint8_t *W = T + pos;
 
-    /* 解 K_root：X25519(sk_i, eph) → K_ecdh → AEAD（aad=ctx） */
+    /* recover K_root: X25519(sk_i, eph) -> K_ecdh -> AEAD (aad=ctx) */
     uint8_t shared[32], K_ecdh[32], K_root[32];
     crypto_x25519(shared, sk_i, E_i);
     hkdf_sha256(shared, 32, (const uint8_t *)"BRIDGE-ecdh-v1", strlen("BRIDGE-ecdh-v1"),
@@ -352,7 +357,7 @@ static void do_accept(void){
     if (!aead_ietf_unlock(K_root, E_i + lenE - 16, K_ecdh, ZERO12, ctx, lctx,
                           E_i + 32, lenE - 48)) reject("kroot");
 
-    /* 解密 W_i（原地，aad=ctx） */
+    /* decrypt W_i (in place, aad=ctx) */
     uint8_t K_enc[32], info2[64 + 4];
     memcpy(info2, ctx, lctx);
     memcpy(info2 + lctx, "|enc", 4);
@@ -361,18 +366,21 @@ static void do_accept(void){
     if (!aead_ietf_unlock((uint8_t *)W, W + lenW - 16, K_enc, ZERO12, ctx, lctx,
                           W, lenW - 16)) reject("decrypt");
 
-    /* 派生账本 PRF 密钥 K_rt（与 Broker 同参：HKDF(K_root,"BRIDGE-rt-v1",ctx‖"|rt",16)）。
-     * 交付账本只携带 tag、不携带 key（broker --no-embed-key）；运行时密钥由设备从设备
-     * 绑定的 K_root 派生——本地攻击者即使读出交付对象也得不到 key，无法为恶意镜像
-     * 伪造 tag 匹配的账本。ctx 此刻仍指向 T 头（安装会覆写 APP_BASE），故先派生、
-     * 安装后再写入已安装账本的 key 字段，供 bridge_init 读取。 */
+    /* Derive the ledger PRF key K_rt (same parameters as the Broker: HKDF(K_root,
+     * "BRIDGE-rt-v1", ctx‖"|rt", 16)). The delivered ledger carries only the tag, not
+     * the key (broker --no-embed-key); the runtime key is derived by the device from the
+     * device-bound K_root -- a local attacker who reads out the delivery object still
+     * cannot obtain the key and cannot forge a tag-matching ledger for a malicious
+     * image. ctx still points at the T header here (install overwrites APP_BASE), so
+     * derive first and write the key field of the installed ledger after install for
+     * bridge_init to read. */
     uint8_t K_rt[16], info_rt[64 + 3];
     memcpy(info_rt, ctx, lctx);
     memcpy(info_rt + lctx, "|rt", 3);
     hkdf_sha256(K_root, 32, (const uint8_t *)"BRIDGE-rt-v1", strlen("BRIDGE-rt-v1"),
                 info_rt, lctx + 3, K_rt, 16);
 
-    /* 解析 pt = lenP|P|lenL|L|lenM|M|64|sig */
+    /* parse pt = lenP|P|lenL|L|lenM|M|64|sig */
     uint32_t q = 0;
     uint32_t lenP = rd32(W + q); q += 4;
     const uint8_t *P = W + q; q += lenP;
@@ -384,7 +392,7 @@ static void do_accept(void){
     if (lens != 64 || q + 64 > lenW) reject("pt-layout");
     const uint8_t *sig = W + q;
 
-    /* 统一验收：ed25519_rfc8032_check 返回 1 = 有效 */
+    /* unified acceptance: ed25519_rfc8032_check returns 1 = valid */
     if (ed25519_rfc8032_check(sig, g_delivery_pk, M, lenM) == 0) reject("bad-sig");
     /* Fix: re-derive the parsed locals from APP_BASE (a constant, not a clobbered
      * register) after the σ_B verify. clang-18/armv7m/-O2 has a reg-alloc bug
@@ -414,16 +422,16 @@ static void do_accept(void){
         || lvma >= APP_BASE + APP_CAP) reject("manifest-lvma");
     if (json_get_u32(M, lenM, "T_BASE", &tbase) != 0 || tbase == 0
         || tbase < APP_BASE || tbase >= APP_BASE + APP_CAP) reject("manifest-tbase");
-    /* 恢复变换声明：manifest comp 必须为 lzss（本原型仅支持此变换） */
+    /* recovery transform declaration: manifest comp must be lzss (this prototype only supports this transform) */
     char f_comp[16];
     if (json_get_str(M, lenM, "comp", f_comp, sizeof(f_comp)) != 0
         || f_comp[4] != 0 || memcmp(f_comp, "lzss", 4) != 0) reject("comp");
-    /* 版本单调：解封 last_ver */
+    /* version monotonicity: unseal last_ver */
     uint32_t last_ver = 0;
     if (!aead_ietf_unlock((uint8_t *)&last_ver, g_lv + 4, K_ver, ZERO12, NULL, 0,
                           g_lv, 4)) reject("ver-state");
     if (ver <= last_ver) reject("version");
-    /* 四哈希逐项校验 */
+    /* per-item verification of the four hashes */
     {
         static const char *keys[3] = {"H_P", "H_L", "H_E"};
         const uint8_t *datas[3] = {P, L, E_i};
@@ -439,22 +447,25 @@ static void do_accept(void){
                 reject(k == 0 ? "hash-p" : k == 1 ? "hash-l" : "hash-e");
         }
     }
-    /* 账本元数据 */
+    /* ledger metadata */
     if (lenL < 8 || rd32(L) != 0x42524944u) reject("ledger-magic");
     if (rd32(L + 4) == 0 || rd32(L + 4) > 256) reject("ledger-nblocks");
 
-    /* 恢复变换 + 安装：交付负载 P 是压缩的 P_cz（manifest comp=lzss）。先暂存 L 到
-     * g_Lbuf（P 区外），把 P_cz 挪到 P 区末端，再向前解压到 APP_BASE（写
-     * [APP_BASE,+olen)、读 [APP_BASE+APP_CAP-lenP_cz,…)；无重叠条件 olen+lenP_cz≤APP_CAP）。
-     * 解压产物 P_exec 已在 APP_BASE，账本空洞在 lvma：写 L（暂存）入空洞、写 K_rt 入
-     * key 字段。账本只携带 tag、不携带 key；运行时密钥由设备派生（见上文 K_rt）。 */
+    /* Recovery transform + install: the delivery payload P is the compressed P_cz
+     * (manifest comp=lzss). First stash L into g_Lbuf (outside the P region), move P_cz
+     * to the end of the P region, then decompress forward into APP_BASE (write
+     * [APP_BASE,+olen), read [APP_BASE+APP_CAP-lenP_cz,...); no-overlap condition
+     * olen+lenP_cz<=APP_CAP). The decompressed output P_exec is already at APP_BASE; the
+     * ledger hole is at lvma: write L (staged) into the hole and write K_rt into the key
+     * field. The ledger carries only the tag, not the key; the runtime key is derived by
+     * the device (see K_rt above). */
     memcpy(g_Lbuf, L, lenL);
     memcpy(g_Ei_buf, E_i, lenE); g_lenE = lenE;           /* stash before decompress overwrites T */
     memcpy(g_ctx_buf, ctx, lctx); g_lctx = lctx;
     {
-        uint32_t src_dst = APP_BASE + APP_CAP - lenP;       /* P_cz 搬到 P 区末端 */
+        uint32_t src_dst = APP_BASE + APP_CAP - lenP;       /* move P_cz to the end of the P region */
         volatile uint8_t *s = (volatile uint8_t *)src_dst;
-        for (uint32_t i = 0; i < lenP; i++) s[i] = P[i];    /* P 在 W 内（APP_BASE 偏移），与末端无重叠 */
+        for (uint32_t i = 0; i < lenP; i++) s[i] = P[i];    /* P lies within W (offset from APP_BASE), no overlap with the end */
         size_t olen = lzss_decompress((const uint8_t *)src_dst, lenP,
                                       (uint8_t *)APP_BASE, APP_CAP);
         if (olen == (size_t)-1 || olen > APP_CAP) reject("decompress");
@@ -473,10 +484,13 @@ static void do_accept(void){
         volatile uint8_t *ld = (volatile uint8_t *)lvma;
         for (uint32_t li = 0; li < lenL; li++) ld[li] = g_Lbuf[li];
     }
-    /* 写入设备派生的 K_rt 到不可替换 handoff（设备 RAM 0x2000C000+，负载镜像与账本均
-     * 不可触及），而非账本 key 字段——账本可被本地攻击者整体替换，key 不能放在可替换
-     * 的账本里。bridge_init 见账本 key 字段为 0（keyless）时从 handoff 读 g_key。至此
-     * 交付对象自始至终不含明文 key，运行时密钥也不在可替换镜像里（仅设备 RAM handoff）。 */
+    /* Write the device-derived K_rt to the non-swappable handoff (device RAM 0x2000C000+,
+     * which neither the payload image nor the ledger can touch), rather than the ledger's
+     * key field -- the ledger can be wholly replaced by a local attacker, so the key must
+     * not live in the swappable ledger. When bridge_init sees the ledger key field as 0
+     * (keyless) it reads g_key from the handoff. Thus the delivery object never contains
+     * the plaintext key, and the runtime key is not in a swappable image (device RAM
+     * handoff only). */
     {
         volatile uint32_t *hk = (volatile uint32_t *)BRIDGE_RT_KEY_HANDOFF;
         volatile uint8_t *hkb = (volatile uint8_t *)BRIDGE_RT_KEY_HANDOFF;
@@ -497,7 +511,7 @@ static void do_accept(void){
      * bridge_init recomputes P_mal under K_rt -> != L_forge -> BRIDGE FAULT. */
     a4_swap(lvma, APP_BASE, APP_CAP);
 #endif
-    /* 封存新版本状态并写回 */
+    /* seal the new version state and write it back */
     {
         uint8_t mac[16], verb[4];
         wr32(verb, ver);
@@ -530,7 +544,7 @@ static void do_accept(void){
         p(vb);
     }
     p("\n");
-    /* 跳转执行交付负载（Thumb 入口） */
+    /* jump to execute the delivery payload (Thumb entry) */
     {
         void (*app)(void) = (void (*)(void))(APP_BASE | 1u);
         app();
@@ -591,11 +605,11 @@ static void do_boot_installed(void){
     for (;;) ;
 }
 
-/* ---- 入口 ---- */
+/* ---- entry ---- */
 int fw_main(void){
     if (boot_trust() != 0) sh_exit(1);
     if (state_load() != 0){
-        do_register();                          /* 不返回 */
+        do_register();                          /* does not return */
     }
 #ifdef BOOT_INSTALLED
     do_boot_installed();                        /* A3: boot from persisted image */

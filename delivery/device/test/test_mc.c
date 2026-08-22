@@ -1,8 +1,8 @@
-/* Task 8：Monocypher 与 Python cryptography 的跨实现互操作。
- * 先运行 gen_mc_vectors.py 生成 mc_vectors.bin，再：
+/* Task 8: cross-implementation interop between Monocypher and Python cryptography.
+ * First run gen_mc_vectors.py to generate mc_vectors.bin, then:
  * clang -O2 -o /tmp/tm delivery/device/test/test_mc.c delivery/device/crypto/aead_ietf.c \
  *   delivery/device/crypto/monocypher.c && /tmp/tm
- * 所有输入（含消息长度）都从向量文件读取，不硬编码。 */
+ * All inputs (including message length) are read from the vector file; nothing is hardcoded. */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -48,7 +48,7 @@ int main(void){
     uint32_t alen = *(const uint32_t *)p; p += 4;
     const uint8_t *ad = p; p += alen;
     uint8_t pt[64];
-    const uint8_t *mac = ct + clen - 16;               /* Python 返回 ct‖tag 融合形式 */
+    const uint8_t *mac = ct + clen - 16;               /* Python returns ct‖tag in fused form */
     int r = aead_ietf_unlock(pt, mac, key, nonce, ad, alen, ct, clen - 16);
     check("chacha20-poly1305 unlock", r && memcmp(pt, msg, mlen) == 0);
 

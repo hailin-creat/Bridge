@@ -1,5 +1,5 @@
-/* Task 6 KAT：SHA-256 (FIPS 180-4) / HMAC-SHA256 (RFC 4231) / HKDF-SHA256 (RFC 5869)。
- * 宿主编译运行：clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c \
+/* Task 6 KAT: SHA-256 (FIPS 180-4) / HMAC-SHA256 (RFC 4231) / HKDF-SHA256 (RFC 5869).
+ * Build and run on host: clang -O2 -o /tmp/tc delivery/device/test/test_crypto.c \
  *   delivery/device/crypto/sha256.c delivery/device/crypto/hmac_sha256.c delivery/device/crypto/hkdf.c && /tmp/tc */
 #include <stdio.h>
 #include <string.h>

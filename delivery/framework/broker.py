@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""BRIDGE Broker：角色初始化 / 上游验收 / 设备注册 / 交付构造。
+"""BRIDGE Broker: role initialization / upstream acceptance / device enrollment / delivery construction.
 
-交付对象格式（固件按此解析；与 docs 规格一致）：
-  ctx   = "<id_i>|<pid>|<ver>"（ascii）
-  K_rt  = HKDF(K_root, salt="BRIDGE-rt-v1",  info=ctx+"|rt",  16)   # 账本 PRF 密钥
+Delivery object format (parsed by firmware this way; consistent with the docs spec):
+  ctx   = "<id_i>|<pid>|<ver>" (ascii)
+  K_rt  = HKDF(K_root, salt="BRIDGE-rt-v1",  info=ctx+"|rt",  16)   # ledger PRF key
   K_enc = HKDF(K_root, salt="BRIDGE-enc-v1", info=ctx+"|enc", 32)
   E_i   = seal(pk_i, K_root, aad=ctx)
   M     = canonical JSON {decl, PI:{id_P,ver,id_i,H_U,H_P,t}, H_L, H_P, H_E}
   σ_B   = Ed25519_sign(delivery_sk, M)
   pt    = u32 lenP ‖ P ‖ u32 lenL ‖ L_i ‖ u32 lenM ‖ M ‖ u32 64 ‖ σ_B
-  W_i   = AEAD(K_enc, pt, aad=ctx)          # aad=ctx：固件解密前拿不到 M
+  W_i   = AEAD(K_enc, pt, aad=ctx)          # aad=ctx: firmware cannot obtain M before decryption
   T_i   = T\x01 ‖ u16 len(ctx) ‖ ctx ‖ u32 len(E_i) ‖ E_i ‖ u32 len(W_i) ‖ W_i
 
-测试钩子（负面演示）：--wrong-payload 在哈希后篡改 P；--forge-sig 在签名后篡改 σ_B。
+Test hooks (negative demonstration): --wrong-payload tampers P after hashing; --forge-sig tampers σ_B after signing.
 """
 import argparse
 import json
@@ -99,7 +99,7 @@ def cmd_accept(a):
     if abs(int(time.time()) - int(S["t"])) > 3600:
         sys.exit("REJECT: timestamp outside freshness window")
     dest = os.path.join(a.var, "upstreams", "%s-%d.elf" % (pid, ver))
-    shutil.copyfileobj(open(a.submission, "rb"), open(dest, "wb"))  # 留存原始提交
+    shutil.copyfileobj(open(a.submission, "rb"), open(dest, "wb"))  # retain the original submission
     aelf = os.path.join(a.var, "upstreams", "%s-%d.artifact" % (pid, ver))
     with open(aelf, "wb") as f:
         f.write(A)
@@ -155,9 +155,9 @@ def cmd_deliver(a):
     P = open(P_path, "rb").read()
     P = lz_compress(P)                                # delivered artifact is now P_cz (compressed)
 
-    # 账本安装地址 + 文本基址：从负载 ELF 符号读取（经 σ_B 认证地传给设备）。
-    # T_BASE = __text_start__：设备据此定位 __bb_verify 的内容地址（text_base+off+4），
-    # 用于运行时保护与 E1 攻击注入（A1/A2 字节篡改打在验证块内容上）。
+    # Ledger install address + text base: read from payload ELF symbols (delivered to the device, authenticated via σ_B).
+    # T_BASE = __text_start__: the device uses this to locate the content address of __bb_verify (text_base+off+4),
+    # used for runtime protection and E1 attack injection (the A1/A2 byte tampering is applied to the verify-block content).
     r = subprocess.run(["llvm-nm", work], capture_output=True, text=True)
     lvma = 0
     tbase = 0
@@ -179,11 +179,11 @@ def cmd_deliver(a):
         "H_E": sha256(E_i).hex()})
     dsk = open(os.path.join(a.var, "keys", "delivery.sk"), "rb").read()
     sig = ed_sign(dsk, M)
-    if a.forge_sig:                          # 测试钩子：用错钥/改字节
+    if a.forge_sig:                          # test hook: wrong key / flip a byte
         sig = bytearray(sig)
         sig[0] ^= 1
         sig = bytes(sig)
-    if a.wrong_payload:                      # 测试钩子：M（含 H_P）签名之后篡改 P
+    if a.wrong_payload:                      # test hook: tamper P after M (containing H_P) is signed
         P = bytearray(P)
         P[0x400 if len(P) > 0x400 else 0] ^= 1
         P = bytes(P)

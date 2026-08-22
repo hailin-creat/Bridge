@@ -62,7 +62,7 @@ if __name__ == "__main__":
     import tempfile
     tmp_path = tempfile.mkdtemp(prefix="bridge_t1_")
     try:
-        # 前置：确保 build/app.elf 存在
+        # prerequisite: ensure build/app.elf exists
         elf = os.path.join(ROOT, "build", "app.elf")
         assert os.path.exists(elf), "build/app.elf missing -- run bash runtime/scripts/build.sh first"
         tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

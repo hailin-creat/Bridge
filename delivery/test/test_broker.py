@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task 5: Broker 全链路（init→accept→register→deliver→设备侧模拟解密验签）。
+"""Task 5: Broker full chain (init->accept->register->deliver->device-side simulated decrypt+verify).
 Run: python3 delivery/test/test_broker.py"""
 import sys, os, struct, json, tempfile, shutil, subprocess
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
@@ -33,7 +33,7 @@ def test_broker_flow(tmp_path):
     r = run([var, "init", "--n", "3", "--t", "2"])
     assert r.returncode == 0, r.stderr
 
-    # 阶段一：发布 + 验收（A = 交付负载 ELF，TABLE=256，含 __ledger_vma__ 符号）
+    # Phase 1: publish + accept (A = delivery payload ELF, TABLE=256, contains __ledger_vma__ symbol)
     elf = os.path.join(ROOT, "delivery", "var", "app_payload.elf")
     if not os.path.exists(elf):
         subprocess.run(["bash", "delivery/payload/build.sh"], check=True, cwd=ROOT,
@@ -44,12 +44,12 @@ def test_broker_flow(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "accepted" in r.stdout
 
-    # 新鲜度：重复版本被拒
+    # freshness: duplicate version is rejected
     run_pub(var, elf, "demo", 1)
     r = run([var, "accept", "--submission", os.path.join(var, "upstream.bin")])
     assert r.returncode != 0 and "stale" in (r.stdout + r.stderr)
 
-    # 阶段二：设备注册
+    # Phase 2: device registration
     dev_sk, dev_pk = x25519_keypair()
     id_i = sha256(dev_pk).hex()[:16]
     regfile = os.path.join(tmp_path, "reg.bin")
@@ -60,11 +60,11 @@ def test_broker_flow(tmp_path):
     r = run([var, "register", "--reg-file", regfile])
     assert r.returncode == 0, r.stderr
 
-    # 阶段三：交付构造
+    # Phase 3: delivery construction
     r = run([var, "deliver", "--pid", "demo", "--ver", "1", "--id", id_i])
     assert r.returncode == 0, r.stderr
 
-    # 阶段四（设备侧模拟）：解析 T_i、解 K_root、验 σ_B、四哈希校验
+    # Phase 4 (device-side simulation): parse T_i, decrypt K_root, verify σ_B, four-hash check
     T = open(os.path.join(var, "delivery_%s.bin" % id_i), "rb").read()
     assert T[:2] == b"T\x01"
     (lc,) = struct.unpack("<H", T[2:4])
@@ -95,7 +95,7 @@ def test_broker_flow(tmp_path):
     assert ed_verify(d_pk, sig, M), "σ_B must verify"
     obj = json.loads(M.decode())
     assert obj["PI"]["id_i"] == id_i and obj["PI"]["ver"] == 1
-    # L_VMA 必须等于负载 ELF 的 __ledger_vma__ 符号值（布局随构建变化，动态读取）
+    # L_VMA must equal the payload ELF's __ledger_vma__ symbol value (layout varies with build, read dynamically)
     r = subprocess.run(["llvm-nm", elf], capture_output=True, text=True)
     lvma = int([l.split()[0] for l in r.stdout.splitlines()
                 if "__ledger_vma__" in l][0], 16)
@@ -106,13 +106,13 @@ def test_broker_flow(tmp_path):
     assert obj["H_P"] == sha256(P).hex()
     assert obj["H_L"] == sha256(L).hex()
     assert obj["H_E"] == sha256(E_i).hex()
-    # 压缩交付：P 现为 P_cz（压缩交付物），H_P 覆盖之；清单声明 lzss 恢复变换
-    # （最终执行对象是解压产物 —— 端到端由 demo.sh 在 Task 4 验证）。
+    # compressed delivery: P is now P_cz (the compressed delivery artifact), H_P covers it; the manifest declares the lzss recovery transform
+    # (the final executed object is the decompression product — verified end-to-end by demo.sh in Task 4).
     assert obj["comp"] == "lzss", "manifest must declare the lzss recovery transform"
-    # 交付账本只携带 tag、不携带 key（broker --no-embed-key）：key 字段为零；
-    # 设备在验收时从设备绑定 K_root 派生 K_rt 写入账本 key 字段。验证：keyless 镜像
-    # 的 key 字段为 0，而其 per-block tag 与用 K_rt 生成的（嵌入 key 的）参考镜像逐字节
-    # 一致——即 tag 仍按 K_rt 计算，只是 key 不随交付对象明文下发。
+    # the delivered ledger carries only tags, not a key (broker --no-embed-key): the key field is zero;
+    # the device derives K_rt from the device-bound K_root at acceptance and writes it into the ledger key field. Check: the keyless image's
+    # key field is 0, while its per-block tags match byte-for-byte the (key-embedded) reference image generated with K_rt —
+    # i.e. tags are still computed under K_rt, only the key is not shipped in cleartext with the delivery object.
     work = os.path.join(tmp_path, "work.elf"); shutil.copyfile(elf, work)
     ref = os.path.join(tmp_path, "ref.bin")
     subprocess.run([sys.executable, os.path.join(ROOT, "runtime", "gen", "gen_ledger.py"),

@@ -1,6 +1,6 @@
 #!/bin/bash
-# 构建设备验收固件（不编 BridgePass —— 固件是可信验收器）。
-# DEVICE_ID=1 bash build.sh   （多设备演示：不同 ID → 不同器件主秘密 D）
+# Build the device acceptance firmware (does not build BridgePass -- the firmware is the trusted verifier).
+# DEVICE_ID=1 bash build.sh   (multi-device demo: different ID -> different device master secret D)
 #
 set -e
 cd "$(dirname "$0")/../.."                      # -> BRIDGE/

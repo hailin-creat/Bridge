@@ -1,4 +1,4 @@
-/* BRIDGE 设备侧 SHA-256（一次性 API，FIPS 180-4）。 */
+/* BRIDGE device-side SHA-256 (one-shot API, FIPS 180-4). */
 #ifndef BRIDGE_SHA256_H
 #define BRIDGE_SHA256_H
 #include <stdint.h>

@@ -1,8 +1,9 @@
-/* BRIDGE 设备侧软件模拟 PUF。
- * 原始响应 = HMAC-SHA256(D, C) 经 3× 位级重复码编码（32B → 96B）；
- * 每次读取在 96B 上叠加有界噪声（≤2 位翻转，位置由
- * SHA256(D‖"noise"‖C‖counter) 决定）——可重复、有界，
- * 供多数表决纠错恢复理想响应。正式部署替换为物理 PUF。 */
+/* BRIDGE device-side software-simulated PUF.
+ * The raw response = HMAC-SHA256(D, C) encoded with a 3x bit-level repetition code
+ * (32B -> 96B); each read superimposes bounded noise (<=2 bit flips, positions
+ * determined by SHA256(D‖"noise"‖C‖counter)) -- repeatable and bounded, so majority
+ * vote error correction recovers the ideal response. In real deployment this is
+ * replaced by a physical PUF. */
 #ifndef BRIDGE_PUF_H
 #define BRIDGE_PUF_H
 #include <stdint.h>

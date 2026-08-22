@@ -1,6 +1,6 @@
 #!/bin/bash
-# 构建受保护交付负载 P：runtime/app/main.c + 运行时 + BridgePass → payload ELF
-# （账本不 patch —— Broker 在交付构造时用 --key K_rt 生成设备专属 L_i）。
+# Build the protected delivery payload P: runtime/app/main.c + runtime + BridgePass -> payload ELF
+# (the ledger is not patched — the Broker generates the device-specific L_i with --key K_rt at delivery-construction time).
 set -e
 cd "$(dirname "$0")/../.."                      # -> BRIDGE/
 OUT=delivery/var
