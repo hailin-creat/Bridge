@@ -1,10 +1,10 @@
-# BRIDGE 顶层入口：三大支柱（runtime / delivery / performance）的统一命令。
+# BRIDGE top-level entry: unified commands for the three pillars (runtime / delivery / performance).
 #
-#   make build    构建运行时演示 + 交付负载 + 设备固件
-#   make test     Python 侧测试 + 设备侧 C 宿主 KAT/互操作测试
-#   make demo     端到端交付演示（发布→交付→设备验收→执行）
-#   make negative 演示 + 5 个负面用例（全部预期 REJECT）
-#   make perf     自写基准（N=3 墙钟比）
+#   make build    build the runtime demo + delivery payload + device firmware
+#   make test     Python-side tests + device-side C host KAT/interop tests
+#   make demo     end-to-end delivery demo (publish -> deliver -> accept -> execute)
+#   make negative demo + 5 negative cases (all expected to REJECT)
+#   make perf     self-written benchmarks (N=3 wall-clock ratio)
 .PHONY: build test demo negative perf clean
 
 build:
